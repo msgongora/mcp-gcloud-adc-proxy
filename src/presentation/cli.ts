@@ -4,6 +4,21 @@ import packageInfo from "../../package.json" with { type: "json" };
 import { logger } from "../libs/logging/logger.js";
 import { startProxy } from "../usecase/start-proxy.js";
 
+export function parseHeaders(
+  raw: string[] | undefined,
+): Record<string, string> {
+  if (!raw) return {};
+  return Object.fromEntries(
+    raw.map((h) => {
+      const idx = h.indexOf("=");
+      if (idx === -1) {
+        throw new Error(`Invalid header format: "${h}". Expected Key=Value`);
+      }
+      return [h.slice(0, idx), h.slice(idx + 1)];
+    }),
+  );
+}
+
 const proxyCommand = define({
   name: "mcp-gcloud-adc-proxy",
   description: "Google Cloud Run MCP Server Proxy with ADC authentication",
@@ -32,6 +47,17 @@ const proxyCommand = define({
       type: "boolean",
       description: "Include email in ID token (default: true)",
     },
+    "access-token": {
+      type: "boolean",
+      description:
+        "Use OAuth2 access token instead of ID token (for Google APIs such as Google Knowledge MCP)",
+    },
+    header: {
+      type: "string",
+      multiple: true,
+      description:
+        "Extra HTTP header to forward (Key=Value format, repeatable)",
+    },
   },
   examples: `# Basic usage (HTTPS)
 $ mcp-gcloud-adc-proxy --url https://my-service-abc123-uc.a.run.app
@@ -46,7 +72,10 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app -t 60000
 $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-service-account sa@project.iam.gserviceaccount.com
 
 # With custom audience
-$ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences https://example.com`,
+$ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences https://example.com
+
+# Google Knowledge MCP (OAuth2 access token mode)
+$ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access-token --header X-goog-user-project=my-project`,
   run: async (ctx) => {
     const {
       url,
@@ -54,7 +83,9 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences htt
       "impersonate-service-account": impersonateServiceAccount,
       audiences,
       "include-email": includeEmail,
+      "access-token": accessToken,
     } = ctx.values;
+    const rawHeaders = ctx.values.header as string[] | undefined;
     await executeProxyCommand({
       url,
       timeout,
@@ -63,6 +94,8 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences htt
       }),
       ...(typeof audiences === "string" && { audiences }),
       ...(typeof includeEmail === "boolean" && { includeEmail }),
+      ...(accessToken === true && { useAccessToken: true }),
+      ...(rawHeaders?.length && { extraHeaders: parseHeaders(rawHeaders) }),
     });
   },
 });
@@ -73,6 +106,8 @@ export type CliOptions = {
   impersonateServiceAccount?: string;
   audiences?: string;
   includeEmail?: boolean;
+  useAccessToken?: boolean;
+  extraHeaders?: Record<string, string>;
 };
 
 export function validateCliOptions(options: CliOptions): void {
@@ -95,6 +130,14 @@ export function validateCliOptions(options: CliOptions): void {
   if (timeout > 600000) {
     throw new Error("Timeout cannot exceed 10 minutes (600000ms)");
   }
+
+  if (options.extraHeaders) {
+    for (const key of Object.keys(options.extraHeaders)) {
+      if (!key.trim()) {
+        throw new Error("Header key cannot be empty");
+      }
+    }
+  }
 }
 
 export async function executeProxyCommand(options: CliOptions): Promise<void> {
@@ -105,6 +148,8 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       impersonateServiceAccount: options.impersonateServiceAccount,
       audiences: options.audiences,
       includeEmail: options.includeEmail,
+      useAccessToken: options.useAccessToken,
+      extraHeaders: options.extraHeaders,
     },
     "Executing proxy command",
   );
@@ -121,6 +166,8 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
     ...(options.includeEmail !== undefined && {
       includeEmail: options.includeEmail,
     }),
+    ...(options.useAccessToken && { useAccessToken: true }),
+    ...(options.extraHeaders && { extraHeaders: options.extraHeaders }),
   });
 
   if (result.type === "error") {

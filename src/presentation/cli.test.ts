@@ -3,6 +3,7 @@ import * as startProxyModule from "../usecase/start-proxy.js";
 import {
   type CliOptions,
   executeProxyCommand,
+  parseHeaders,
   validateCliOptions,
 } from "./cli.js";
 
@@ -158,6 +159,78 @@ describe("CLI", () => {
       await expect(executeProxyCommand(options)).rejects.toThrow(
         "URL must be HTTP or HTTPS",
       );
+    });
+
+    it("passes useAccessToken to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://example.com",
+        timeout: 60000,
+        useAccessToken: true,
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({ useAccessToken: true }),
+      );
+    });
+
+    it("passes extraHeaders to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://example.com",
+        timeout: 60000,
+        extraHeaders: { "X-goog-user-project": "my-project" },
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          extraHeaders: { "X-goog-user-project": "my-project" },
+        }),
+      );
+    });
+  });
+
+  describe("parseHeaders", () => {
+    it("parses a single Key=Value header", () => {
+      expect(parseHeaders(["X-Custom=value"])).toEqual({ "X-Custom": "value" });
+    });
+
+    it("parses multiple headers", () => {
+      expect(
+        parseHeaders(["X-A=1", "X-B=2"]),
+      ).toEqual({ "X-A": "1", "X-B": "2" });
+    });
+
+    it("handles values containing = correctly", () => {
+      expect(parseHeaders(["X-Token=abc=def=="])).toEqual({
+        "X-Token": "abc=def==",
+      });
+    });
+
+    it("returns empty object for undefined input", () => {
+      expect(parseHeaders(undefined)).toEqual({});
+    });
+
+    it("throws on missing = separator", () => {
+      expect(() => parseHeaders(["NoEqualsSign"])).toThrow(
+        'Invalid header format: "NoEqualsSign"',
+      );
+    });
+  });
+
+  describe("validateCliOptions with extraHeaders", () => {
+    it("rejects headers with empty key", () => {
+      expect(() =>
+        validateCliOptions({
+          url: "https://example.com",
+          timeout: 60000,
+          extraHeaders: { "": "value" },
+        }),
+      ).toThrow("Header key cannot be empty");
     });
   });
 });
