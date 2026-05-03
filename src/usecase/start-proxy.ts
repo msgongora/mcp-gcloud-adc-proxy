@@ -43,7 +43,6 @@ export async function startProxy(
   }
 
   try {
-    // 認証クライアントの初期化
     logger.debug("Initializing auth client");
     const authClient = createAuthClient({
       ...(options.impersonateServiceAccount && {
@@ -52,6 +51,7 @@ export async function startProxy(
       ...(options.includeEmail !== undefined && {
         includeEmail: options.includeEmail,
       }),
+      ...(options.useAccessToken && { useAccessToken: true }),
     });
 
     // HTTPクライアントの初期化
@@ -62,7 +62,6 @@ export async function startProxy(
     logger.debug("Initializing session manager");
     const sessionManager = createSessionManager();
 
-    // プロキシ設定の作成
     const proxyConfig = {
       targetUrl: options.url,
       timeout: options.timeout,
@@ -70,6 +69,8 @@ export async function startProxy(
       httpClient,
       sessionManager,
       ...(options.audiences && { audiences: options.audiences }),
+      ...(options.useAccessToken && { useAccessToken: true }),
+      ...(options.extraHeaders && { extraHeaders: options.extraHeaders }),
     };
 
     // プロキシハンドラーの作成
