@@ -3,13 +3,20 @@ import { logger } from "../logging/logger.js";
 import type {
   AuthClient,
   AuthConfig,
+  GetAccessTokenResult,
   GetIdTokenResult,
   TokenCache,
 } from "./types.js";
 
+type AccessTokenCache = {
+  token: string;
+  expiresAt: Date;
+} | null;
+
 type GoogleAuthState = {
   googleAuth: GoogleAuth;
   tokenCache: TokenCache;
+  accessTokenCache: AccessTokenCache;
   serviceAccountEmail?: string;
   includeEmail: boolean;
 };
@@ -329,16 +336,92 @@ const refreshToken = async (
   return getIdToken(state, audience);
 };
 
+const fetchNewAccessToken = async (
+  state: GoogleAuthState,
+): Promise<GetAccessTokenResult> => {
+  try {
+    logger.debug("Fetching new access token from Google Auth");
+
+    const client = await state.googleAuth.getClient();
+
+    if (!client) {
+      return {
+        type: "error",
+        error: {
+          kind: "no-credentials",
+          message:
+            'No credentials found. Please run "gcloud auth application-default login" or set GOOGLE_APPLICATION_CREDENTIALS environment variable.',
+        },
+      };
+    }
+
+    const response = await (
+      client as { getAccessToken: () => Promise<{ token?: string | null }> }
+    ).getAccessToken();
+
+    if (!response.token) {
+      return {
+        type: "error",
+        error: {
+          kind: "token-fetch-failed",
+          message: "Failed to retrieve access token: empty response",
+        },
+      };
+    }
+
+    // Access tokens are opaque strings (not JWTs), so use a fixed 55-minute TTL.
+    // Google access tokens expire in 1 hour; the existing 5-minute buffer leaves 50 usable minutes.
+    const expiresAt = new Date(Date.now() + 55 * 60 * 1000);
+
+    state.accessTokenCache = { token: response.token, expiresAt };
+
+    logger.debug({ expiresAt }, "Successfully fetched and cached access token");
+
+    return { type: "success", token: response.token, expiresAt };
+  } catch (error) {
+    logger.error(
+      { error: error instanceof Error ? error.message : "Unknown error" },
+      "Failed to fetch access token",
+    );
+    return {
+      type: "error",
+      error: {
+        kind: "token-fetch-failed",
+        message: `Failed to fetch access token: ${error instanceof Error ? error.message : "Unknown error"}`,
+      },
+    };
+  }
+};
+
+const getAccessToken = async (
+  state: GoogleAuthState,
+): Promise<GetAccessTokenResult> => {
+  logger.debug("Getting access token");
+
+  const cached = state.accessTokenCache;
+  if (cached && isTokenValid(cached.expiresAt)) {
+    logger.debug("Using cached access token");
+    return {
+      type: "success",
+      token: cached.token,
+      expiresAt: cached.expiresAt,
+    };
+  }
+
+  logger.debug("Fetching new access token");
+  return fetchNewAccessToken(state);
+};
+
 const createGoogleAuthState = (config: AuthConfig = {}): GoogleAuthState => {
   const authOptions: {
     scopes: string[];
     keyFilename?: string;
     projectId?: string;
   } = {
-    // インパーソネーション時にはcloud-platformスコープが必要
-    scopes: config.serviceAccountEmail
-      ? ["https://www.googleapis.com/auth/cloud-platform"]
-      : [],
+    scopes:
+      config.serviceAccountEmail || config.useAccessToken
+        ? ["https://www.googleapis.com/auth/cloud-platform"]
+        : [],
   };
 
   if (config.credentialsPath) {
@@ -352,6 +435,7 @@ const createGoogleAuthState = (config: AuthConfig = {}): GoogleAuthState => {
   return {
     googleAuth: new GoogleAuth(authOptions),
     tokenCache: {},
+    accessTokenCache: null,
     includeEmail: config.includeEmail ?? true,
     ...(config.serviceAccountEmail && {
       serviceAccountEmail: config.serviceAccountEmail,
@@ -367,9 +451,7 @@ export function createAuthClient(config: AuthConfig = {}): AuthClient {
     getIdToken: (audience: string) => getIdToken(state, audience),
     refreshToken: (audience: string) => refreshToken(state, audience),
     ...(config.useAccessToken && {
-      getAccessToken: () => {
-        throw new Error("getAccessToken not yet implemented");
-      },
+      getAccessToken: () => getAccessToken(state),
     }),
   };
 }

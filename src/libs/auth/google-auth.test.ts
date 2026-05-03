@@ -2,9 +2,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthClient } from "./google-auth.js";
 import type { AuthConfig } from "./types.js";
 
-// Google Auth Libraryのモック
 const mockFetchIdToken = vi.fn();
 const mockGetClient = vi.fn();
+const mockGetAccessToken = vi.fn();
 
 // google-auth-libraryモック（使用されていないため削除）
 
@@ -249,6 +249,100 @@ describe("createAuthClient", () => {
 
     const client = createAuthClient(config);
     expect(client.getAccessToken).toBeUndefined();
+  });
+});
+
+describe("getAccessToken", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("returns success with token and ~55-minute expiry", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      getAccessToken: mockGetAccessToken,
+    } as never);
+    mockGetAccessToken.mockResolvedValue({ token: "access-token-abc" });
+
+    const client = createAuthClient({ useAccessToken: true });
+    const result = await client.getAccessToken!();
+
+    expect(result.type).toBe("success");
+    if (result.type === "success") {
+      expect(result.token).toBe("access-token-abc");
+      const diffMs = result.expiresAt.getTime() - Date.now();
+      expect(diffMs).toBeGreaterThan(54 * 60 * 1000);
+      expect(diffMs).toBeLessThan(56 * 60 * 1000);
+    }
+  });
+
+  it("returns cached token on second call without re-fetching", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      getAccessToken: mockGetAccessToken,
+    } as never);
+    mockGetAccessToken.mockResolvedValue({ token: "access-token-abc" });
+
+    const client = createAuthClient({ useAccessToken: true });
+    await client.getAccessToken!();
+    await client.getAccessToken!();
+
+    expect(mockGetAccessToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-fetches when cached token is expired", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      getAccessToken: mockGetAccessToken,
+    } as never);
+    mockGetAccessToken.mockResolvedValue({ token: "access-token-abc" });
+
+    const client = createAuthClient({ useAccessToken: true });
+
+    const first = await client.getAccessToken!();
+    if (first.type === "success") {
+      first.expiresAt.setTime(Date.now() - 1000);
+    }
+    await client.getAccessToken!();
+
+    expect(mockGetAccessToken).toHaveBeenCalledTimes(2);
+  });
+
+  it("returns error when token is null", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      getAccessToken: mockGetAccessToken,
+    } as never);
+    mockGetAccessToken.mockResolvedValue({ token: null });
+
+    const client = createAuthClient({ useAccessToken: true });
+    const result = await client.getAccessToken!();
+
+    expect(result.type).toBe("error");
+    if (result.type === "error") {
+      expect(result.error.kind).toBe("token-fetch-failed");
+    }
+  });
+
+  it("returns error when getAccessToken throws", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      getAccessToken: mockGetAccessToken,
+    } as never);
+    mockGetAccessToken.mockRejectedValue(new Error("network failure"));
+
+    const client = createAuthClient({ useAccessToken: true });
+    const result = await client.getAccessToken!();
+
+    expect(result.type).toBe("error");
+    if (result.type === "error") {
+      expect(result.error.kind).toBe("token-fetch-failed");
+      expect(result.error.message).toContain("network failure");
+    }
   });
 });
 
