@@ -198,7 +198,7 @@ describe("AuthClient", () => {
 });
 
 describe("createAuthClient", () => {
-  it("AuthClientのインスタンスを作成する", () => {
+  it("creates an AuthClient instance", () => {
     const config: AuthConfig = {
       credentialsPath: "/path/to/credentials.json",
       projectId: "my-project",
@@ -210,14 +210,14 @@ describe("createAuthClient", () => {
     expect(typeof client.refreshToken).toBe("function");
   });
 
-  it("設定なしでクライアントを作成する", () => {
+  it("creates a client with no config", () => {
     const client = createAuthClient();
     expect(client).toBeTruthy();
     expect(typeof client.getIdToken).toBe("function");
     expect(typeof client.refreshToken).toBe("function");
   });
 
-  it("サービスアカウント設定でクライアントを作成する", () => {
+  it("creates a client with service account config", () => {
     const config: AuthConfig = {
       serviceAccountEmail: "test-sa@project.iam.gserviceaccount.com",
     };
@@ -226,6 +226,29 @@ describe("createAuthClient", () => {
     expect(client).toBeTruthy();
     expect(typeof client.getIdToken).toBe("function");
     expect(typeof client.refreshToken).toBe("function");
+  });
+
+  it("exposes getAccessToken when useAccessToken is true", () => {
+    const config: AuthConfig = {
+      useAccessToken: true,
+    };
+
+    const client = createAuthClient(config);
+    expect(typeof client.getAccessToken).toBe("function");
+  });
+
+  it("getAccessToken is undefined when useAccessToken is not set", () => {
+    const client = createAuthClient();
+    expect(client.getAccessToken).toBeUndefined();
+  });
+
+  it("getAccessToken is undefined when useAccessToken is false", () => {
+    const config: AuthConfig = {
+      useAccessToken: false,
+    };
+
+    const client = createAuthClient(config);
+    expect(client.getAccessToken).toBeUndefined();
   });
 });
 

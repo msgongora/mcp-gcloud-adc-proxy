@@ -24,6 +24,8 @@ export type ProxyConfig = {
   httpClient: HttpClient;
   sessionManager: SessionManager;
   audiences?: string;
+  useAccessToken?: boolean;
+  extraHeaders?: Record<string, string>;
 };
 
 export type ProxyOptions = {
@@ -32,4 +34,6 @@ export type ProxyOptions = {
   impersonateServiceAccount?: string;
   audiences?: string;
   includeEmail?: boolean;
+  useAccessToken?: boolean;
+  extraHeaders?: Record<string, string>;
 };

@@ -366,5 +366,10 @@ export function createAuthClient(config: AuthConfig = {}): AuthClient {
   return {
     getIdToken: (audience: string) => getIdToken(state, audience),
     refreshToken: (audience: string) => refreshToken(state, audience),
+    ...(config.useAccessToken && {
+      getAccessToken: () => {
+        throw new Error("getAccessToken not yet implemented");
+      },
+    }),
   };
 }

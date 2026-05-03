@@ -1,9 +1,14 @@
 export type AuthClient = {
   getIdToken: (audience: string) => Promise<GetIdTokenResult>;
   refreshToken: (audience: string) => Promise<GetIdTokenResult>;
+  getAccessToken?: () => Promise<GetAccessTokenResult>;
 };
 
 export type GetIdTokenResult =
+  | { type: "success"; token: string; expiresAt: Date }
+  | { type: "error"; error: AuthError };
+
+export type GetAccessTokenResult =
   | { type: "success"; token: string; expiresAt: Date }
   | { type: "error"; error: AuthError };
 
@@ -26,4 +31,5 @@ export type AuthConfig = {
   projectId?: string;
   serviceAccountEmail?: string;
   includeEmail?: boolean;
+  useAccessToken?: boolean;
 };
