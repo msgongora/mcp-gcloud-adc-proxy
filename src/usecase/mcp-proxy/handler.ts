@@ -15,6 +15,33 @@ import {
 } from "../../presentation/mcp-proxy-handlers.js";
 import type { McpProxy, ProxyConfig } from "./types.js";
 
+const buildAuthHeader = async (
+  config: ProxyConfig,
+): Promise<
+  | { type: "success"; value: string }
+  | { type: "error"; error: { message: string } }
+> => {
+  if (config.useAccessToken) {
+    if (!config.authClient.getAccessToken) {
+      return {
+        type: "error",
+        error: {
+          message:
+            "Auth client does not support access tokens (getAccessToken not implemented)",
+        },
+      };
+    }
+    const result = await config.authClient.getAccessToken();
+    if (result.type === "error") return result;
+    return { type: "success", value: `Bearer ${result.token}` };
+  }
+
+  const audience = config.audiences || config.targetUrl;
+  const result = await config.authClient.getIdToken(audience);
+  if (result.type === "error") return result;
+  return { type: "success", value: `Bearer ${result.token}` };
+};
+
 const handleRequest = async (
   config: ProxyConfig,
   request: JSONRPCRequest,
@@ -28,32 +55,30 @@ const handleRequest = async (
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...config.extraHeaders,
     };
 
-    // セッションIDが存在する場合はヘッダーに追加
     const sessionId = config.sessionManager.getSessionId();
     if (sessionId) {
       headers["Mcp-Session-Id"] = sessionId;
-      logger.debug({ sessionId }, "リクエストにセッションIDを追加");
+      logger.debug({ sessionId }, "Added session ID to request headers");
     }
 
-    // オーディエンス: 明示的に指定されていればそれを使用、なければターゲットURLを使用
-    const audience = config.audiences || config.targetUrl;
-    const tokenResult = await config.authClient.getIdToken(audience);
+    const authResult = await buildAuthHeader(config);
 
-    if (tokenResult.type === "error") {
+    if (authResult.type === "error") {
       logger.warn(
-        { method: request.method, id: request.id, error: tokenResult.error },
+        { method: request.method, id: request.id, error: authResult.error },
         "Authentication failed for request",
       );
       return createAuthErrorResponse(
         request.id,
-        tokenResult.error.message,
-        tokenResult.error,
+        authResult.error.message,
+        authResult.error,
       );
     }
 
-    headers.Authorization = `Bearer ${tokenResult.token}`;
+    headers.Authorization = authResult.value;
 
     const httpResponse = await config.httpClient.post({
       url: config.targetUrl,
@@ -63,12 +88,11 @@ const handleRequest = async (
     });
 
     if (httpResponse.type === "error") {
-      // HTTP 404はセッション終了を意味する
       if (
         httpResponse.error.kind === "http-error" &&
         httpResponse.error.status === 404
       ) {
-        logger.debug("HTTP 404受信、セッションをクリア");
+        logger.debug("HTTP 404 received, clearing session");
         config.sessionManager.clearSession();
       }
 
@@ -79,14 +103,13 @@ const handleRequest = async (
       return createErrorResponseFromHttpError(request.id, httpResponse.error);
     }
 
-    // initializeリクエストの時のみMcp-Session-Idヘッダーを確認
     if (request.method === "initialize") {
       const responseSessionId =
         httpResponse.headers["mcp-session-id"] ||
         httpResponse.headers["Mcp-Session-Id"];
       logger.debug(
         { headers: httpResponse.headers, responseSessionId },
-        "initializeレスポンスを受信",
+        "Received initialize response",
       );
       if (responseSessionId) {
         config.sessionManager.setSessionId(responseSessionId);
@@ -138,28 +161,26 @@ const handleMessage = async (
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
+        ...config.extraHeaders,
       };
 
-      // セッションIDが存在する場合はヘッダーに追加
       const sessionId = config.sessionManager.getSessionId();
       if (sessionId) {
         headers["Mcp-Session-Id"] = sessionId;
-        logger.debug({ sessionId }, "通知にセッションIDを追加");
+        logger.debug({ sessionId }, "Added session ID to notification headers");
       }
 
-      // オーディエンス: 明示的に指定されていればそれを使用、なければターゲットURLを使用
-      const audience = config.audiences || config.targetUrl;
-      const tokenResult = await config.authClient.getIdToken(audience);
+      const authResult = await buildAuthHeader(config);
 
-      if (tokenResult.type === "error") {
+      if (authResult.type === "error") {
         logger.warn(
-          { method, error: tokenResult.error },
+          { method, error: authResult.error },
           "Authentication failed for notification",
         );
         return message;
       }
 
-      headers.Authorization = `Bearer ${tokenResult.token}`;
+      headers.Authorization = authResult.value;
 
       const httpResponse = await config.httpClient.post({
         url: config.targetUrl,
@@ -168,13 +189,12 @@ const handleMessage = async (
         timeout: config.timeout,
       });
 
-      // 通知でもセッション終了を検知
       if (
         httpResponse.type === "error" &&
         httpResponse.error.kind === "http-error" &&
         httpResponse.error.status === 404
       ) {
-        logger.debug("通知でHTTP 404受信、セッションをクリア");
+        logger.debug("HTTP 404 received in notification, clearing session");
         config.sessionManager.clearSession();
       }
 

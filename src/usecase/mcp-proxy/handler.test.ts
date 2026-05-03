@@ -3,7 +3,10 @@ import type {
   JSONRPCResponse,
 } from "@modelcontextprotocol/sdk/types.js";
 import { beforeEach, describe, expect, it, type Mock, vi } from "vitest";
-import type { AuthClient } from "../../libs/auth/types.js";
+import type {
+  AuthClient,
+  GetAccessTokenResult,
+} from "../../libs/auth/types.js";
 import type { HttpClient } from "../../libs/http/types.js";
 import { createMcpProxy } from "./handler.js";
 import type { ProxyConfig, SessionManager } from "./types.js";
@@ -368,6 +371,256 @@ describe("McpProxy", () => {
         timeout: 5000,
       });
     });
+  });
+});
+
+describe("access token mode", () => {
+  const request: JSONRPCRequest = {
+    jsonrpc: "2.0" as const,
+    id: 1,
+    method: "tools/list",
+    params: {},
+  };
+
+  const successResponse: JSONRPCResponse = {
+    jsonrpc: "2.0" as const,
+    id: 1,
+    result: { tools: [] },
+  };
+
+  let mockAuthClient: AuthClient;
+  let mockHttpClient: HttpClient;
+  let mockSessionManager: SessionManager;
+
+  beforeEach(() => {
+    mockAuthClient = {
+      getIdToken: vi.fn() as Mock,
+      refreshToken: vi.fn() as Mock,
+      getAccessToken: vi.fn() as Mock,
+    };
+
+    mockHttpClient = {
+      post: vi.fn() as Mock,
+      postStream: vi.fn() as Mock,
+    };
+
+    mockSessionManager = {
+      getSessionId: vi.fn().mockReturnValue(null) as Mock,
+      setSessionId: vi.fn() as Mock,
+      clearSession: vi.fn() as Mock,
+    };
+  });
+
+  it("calls getAccessToken instead of getIdToken when useAccessToken is true", async () => {
+    (mockAuthClient.getAccessToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "access-token-xyz",
+      expiresAt: new Date(Date.now() + 3600000),
+    } satisfies GetAccessTokenResult);
+
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: successResponse,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      useAccessToken: true,
+    });
+
+    await proxy.handleRequest(request);
+
+    expect(mockAuthClient.getAccessToken).toHaveBeenCalledTimes(1);
+    expect(mockAuthClient.getIdToken).not.toHaveBeenCalled();
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token-xyz",
+        }),
+      }),
+    );
+  });
+
+  it("returns auth error when useAccessToken is true but getAccessToken is not implemented", async () => {
+    const authClientWithoutAccessToken: AuthClient = {
+      getIdToken: vi.fn() as Mock,
+      refreshToken: vi.fn() as Mock,
+    };
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: authClientWithoutAccessToken,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      useAccessToken: true,
+    });
+
+    const result = await proxy.handleRequest(request);
+
+    expect(result).toMatchObject({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32603 },
+    });
+    expect(mockHttpClient.post).not.toHaveBeenCalled();
+  });
+
+  it("forwards extraHeaders to every request", async () => {
+    (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "mock-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: successResponse,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      extraHeaders: { "X-goog-user-project": "my-project" },
+    });
+
+    await proxy.handleRequest(request);
+
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-goog-user-project": "my-project",
+          Authorization: "Bearer mock-token",
+        }),
+      }),
+    );
+  });
+
+  it("Authorization in extraHeaders cannot override the auth header", async () => {
+    (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "real-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: successResponse,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      extraHeaders: { Authorization: "Bearer bad-token" },
+    });
+
+    await proxy.handleRequest(request);
+
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer real-token",
+        }),
+      }),
+    );
+  });
+
+  it("forwards extraHeaders in notification path", async () => {
+    const notification = {
+      jsonrpc: "2.0" as const,
+      method: "notifications/cancelled",
+      params: {},
+    };
+
+    (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "mock-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: null,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      extraHeaders: { "X-goog-user-project": "my-project" },
+    });
+
+    await proxy.handleMessage(notification);
+
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-goog-user-project": "my-project",
+        }),
+      }),
+    );
+  });
+
+  it("uses access token in notification path when useAccessToken is true", async () => {
+    const notification = {
+      jsonrpc: "2.0" as const,
+      method: "notifications/cancelled",
+      params: {},
+    };
+
+    (mockAuthClient.getAccessToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "access-token-xyz",
+      expiresAt: new Date(Date.now() + 3600000),
+    } satisfies GetAccessTokenResult);
+
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: null,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+      useAccessToken: true,
+    });
+
+    await proxy.handleMessage(notification);
+
+    expect(mockAuthClient.getAccessToken).toHaveBeenCalledTimes(1);
+    expect(mockAuthClient.getIdToken).not.toHaveBeenCalled();
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer access-token-xyz",
+        }),
+      }),
+    );
   });
 });
 
