@@ -69,6 +69,100 @@ describe("HttpClient", () => {
       }
     });
 
+    it("selects the JSON-RPC response after SSE notifications", async () => {
+      const notification = {
+        jsonrpc: "2.0",
+        method: "notifications/progress",
+        params: { progress: 50 },
+      };
+      const response = {
+        jsonrpc: "2.0",
+        id: 1,
+        result: { content: [] },
+      };
+      const mockResponse = {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: new Map([["content-type", "text/event-stream"]]),
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            `event: message\ndata: ${JSON.stringify(notification)}\n\nevent: message\ndata: ${JSON.stringify(response)}\n\n`,
+          ),
+      };
+      mockFetch.mockResolvedValue(mockResponse);
+
+      const result = await httpClient.post({
+        url: "https://example.com/api",
+        headers: {},
+        body: {},
+        timeout: 5000,
+      });
+
+      expect(result).toMatchObject({ type: "success", data: response });
+    });
+
+    it("joins multiline data fields within an SSE event", async () => {
+      const mockResponse = {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: new Map([["content-type", "text/event-stream"]]),
+        text: vi
+          .fn()
+          .mockResolvedValue(
+            [
+              "event: message",
+              "data: {",
+              'data:   "jsonrpc": "2.0",',
+              'data:   "id": 1,',
+              'data:   "result": { "content": [] }',
+              "data: }",
+              "",
+            ].join("\n"),
+          ),
+      };
+      mockFetch.mockResolvedValue(mockResponse);
+
+      const result = await httpClient.post({
+        url: "https://example.com/api",
+        headers: {},
+        body: {},
+        timeout: 5000,
+      });
+
+      expect(result).toMatchObject({
+        type: "success",
+        data: {
+          jsonrpc: "2.0",
+          id: 1,
+          result: { content: [] },
+        },
+      });
+    });
+
+    it("parses normal JSON containing data text as JSON", async () => {
+      const response = { jsonrpc: "2.0", id: 1, result: { text: "data: ok" } };
+      const mockResponse = {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: new Map([["content-type", "application/json"]]),
+        text: vi.fn().mockResolvedValue(JSON.stringify(response)),
+      };
+      mockFetch.mockResolvedValue(mockResponse);
+
+      const result = await httpClient.post({
+        url: "https://example.com/api",
+        headers: {},
+        body: {},
+        timeout: 5000,
+      });
+
+      expect(result).toMatchObject({ type: "success", data: response });
+    });
+
     it("HTTPエラーレスポンスを処理する", async () => {
       const errorBody = "Not Found";
       const mockResponse = {

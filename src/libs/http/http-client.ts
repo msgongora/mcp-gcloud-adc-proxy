@@ -22,6 +22,40 @@ const safeReadResponseText = async (response: Response): Promise<string> => {
   }
 };
 
+const isSseResponse = (
+  responseText: string,
+  responseHeaders: Record<string, string>,
+): boolean => {
+  return (
+    responseHeaders["content-type"]?.includes("text/event-stream") === true ||
+    /(^|\r?\n)data:/.test(responseText)
+  );
+};
+
+const parseSseMessages = (responseText: string): unknown[] => {
+  return responseText.split(/\r?\n\r?\n/).flatMap((event) => {
+    const payload = event
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice("data:".length).replace(/^ /, ""))
+      .join("\n");
+
+    if (!payload) {
+      return [];
+    }
+
+    try {
+      return [JSON.parse(payload)];
+    } catch {
+      return [];
+    }
+  });
+};
+
+const hasJsonRpcId = (message: unknown): message is Record<string, unknown> => {
+  return typeof message === "object" && message !== null && "id" in message;
+};
+
 const post = async (config: HttpRequestConfig): Promise<HttpResponse> => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), config.timeout);
@@ -63,12 +97,12 @@ const post = async (config: HttpRequestConfig): Promise<HttpResponse> => {
     let data: unknown;
 
     try {
-      // SSE形式のレスポンスをチェック（MCP over HTTP）
-      if (responseText.includes("event: message\ndata: ")) {
-        const dataMatch = responseText.match(/data: (.+)/);
-        if (dataMatch?.[1]) {
-          data = JSON.parse(dataMatch[1]);
-        } else {
+      if (isSseResponse(responseText, responseHeaders)) {
+        const messages = parseSseMessages(responseText);
+        const jsonRpcResponse = [...messages].reverse().find(hasJsonRpcId);
+        data = jsonRpcResponse ?? messages.at(-1);
+
+        if (data === undefined) {
           return {
             type: "error",
             error: {
