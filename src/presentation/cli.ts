@@ -127,6 +127,12 @@ export function validateCliOptions(options: CliOptions): void {
     throw new Error("Timeout must be positive");
   }
 
+  if (options.useAccessToken && options.impersonateServiceAccount) {
+    throw new Error(
+      "Access-token mode does not support service-account impersonation",
+    );
+  }
+
   if (options.extraHeaders) {
     for (const key of Object.keys(options.extraHeaders)) {
       if (!key.trim()) {

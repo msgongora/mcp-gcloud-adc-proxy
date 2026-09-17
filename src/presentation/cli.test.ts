@@ -83,6 +83,19 @@ describe("CLI", () => {
         }),
       ).not.toThrow();
     });
+
+    it("rejects access tokens with service-account impersonation", () => {
+      expect(() =>
+        validateCliOptions({
+          url: "https://example.com",
+          timeout: 60_000,
+          useAccessToken: true,
+          impersonateServiceAccount: "test-sa@project.iam.gserviceaccount.com",
+        }),
+      ).toThrow(
+        "Access-token mode does not support service-account impersonation",
+      );
+    });
   });
 
   describe("executeProxyCommand", () => {

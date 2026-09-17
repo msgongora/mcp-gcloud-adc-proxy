@@ -369,9 +369,12 @@ const fetchNewAccessToken = async (
       };
     }
 
-    // Access tokens are opaque strings (not JWTs), so use a fixed 55-minute TTL.
-    // Google access tokens expire in 1 hour; the existing 5-minute buffer leaves 50 usable minutes.
-    const expiresAt = new Date(Date.now() + 55 * 60 * 1000);
+    const credentialExpiry = client.credentials.expiry_date;
+    const expiresAt = new Date(
+      typeof credentialExpiry === "number" && Number.isFinite(credentialExpiry)
+        ? credentialExpiry
+        : Date.now() + 50 * 60 * 1000,
+    );
 
     state.accessTokenCache = { token: response.token, expiresAt };
 
