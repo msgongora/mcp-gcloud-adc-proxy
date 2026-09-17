@@ -127,10 +127,6 @@ export function validateCliOptions(options: CliOptions): void {
     throw new Error("Timeout must be positive");
   }
 
-  if (timeout > 600000) {
-    throw new Error("Timeout cannot exceed 10 minutes (600000ms)");
-  }
-
   if (options.extraHeaders) {
     for (const key of Object.keys(options.extraHeaders)) {
       if (!key.trim()) {

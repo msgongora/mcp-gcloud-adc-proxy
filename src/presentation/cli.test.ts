@@ -75,13 +75,13 @@ describe("CLI", () => {
       ).toThrow("Timeout must be positive");
     });
 
-    it("大きすぎるタイムアウトを拒否する", () => {
+    it("accepts timeouts longer than ten minutes", () => {
       expect(() =>
         validateCliOptions({
           url: "https://example.com",
-          timeout: 700000,
+          timeout: 1_800_000,
         }),
-      ).toThrow("Timeout cannot exceed 10 minutes (600000ms)");
+      ).not.toThrow();
     });
   });
 
