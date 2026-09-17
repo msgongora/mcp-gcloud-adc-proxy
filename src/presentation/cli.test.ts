@@ -200,9 +200,10 @@ describe("CLI", () => {
     });
 
     it("parses multiple headers", () => {
-      expect(
-        parseHeaders(["X-A=1", "X-B=2"]),
-      ).toEqual({ "X-A": "1", "X-B": "2" });
+      expect(parseHeaders(["X-A=1", "X-B=2"])).toEqual({
+        "X-A": "1",
+        "X-B": "2",
+      });
     });
 
     it("handles values containing = correctly", () => {
