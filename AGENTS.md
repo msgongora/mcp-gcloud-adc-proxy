@@ -28,7 +28,7 @@ This is a TypeScript template for a project for Coding AI Agent.
 ## Tech Stack
 
 - Language: TypeScript
-- Package Manager: pnpm
+- Package Manager: Bun
 - Test: vitest, power-assert-monorepo
 - Linter, Formatter: Biome
 

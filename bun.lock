@@ -1,5 +1,6 @@
 {
   "lockfileVersion": 1,
+  "configVersion": 0,
   "workspaces": {
     "": {
       "name": "mcp-gcloud-adc-proxy",
@@ -16,7 +17,6 @@
         "@power-assert/runtime": "^0.3.0",
         "@types/node": "^24.2.1",
         "@vitest/coverage-v8": "^3.2.4",
-        "concurrently": "^9.2.0",
         "knip": "^5.43.0",
         "rollup-plugin-power-assert": "^0.2.0",
         "tsdown": "^0.14.1",
