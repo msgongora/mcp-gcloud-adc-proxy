@@ -21,9 +21,10 @@ describe("HttpClient", () => {
       abort: vi.fn(),
       signal: { aborted: false },
     };
-    global.AbortController = vi
-      .fn()
-      .mockImplementation(() => mockAbortController);
+    global.AbortController = class {
+      abort = mockAbortController.abort;
+      signal = mockAbortController.signal;
+    } as unknown as typeof AbortController;
   });
 
   afterEach(() => {
