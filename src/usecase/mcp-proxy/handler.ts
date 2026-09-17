@@ -15,6 +15,29 @@ import {
 } from "../../presentation/mcp-proxy-handlers.js";
 import type { McpProxy, ProxyConfig } from "./types.js";
 
+const protectedHeaderNames = new Set([
+  "accept",
+  "authorization",
+  "content-type",
+  "mcp-session-id",
+  "x-impersonator-id-token",
+]);
+
+const buildRequestHeaders = (config: ProxyConfig): Record<string, string> => {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
+
+  for (const [name, value] of Object.entries(config.extraHeaders ?? {})) {
+    if (!protectedHeaderNames.has(name.toLowerCase())) {
+      headers[name] = value;
+    }
+  }
+
+  return headers;
+};
+
 const buildAuthHeader = async (
   config: ProxyConfig,
 ): Promise<
@@ -52,11 +75,7 @@ const handleRequest = async (
   );
 
   try {
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      ...config.extraHeaders,
-    };
+    const headers = buildRequestHeaders(config);
 
     const sessionId = config.sessionManager.getSessionId();
     if (sessionId) {
@@ -158,11 +177,7 @@ const handleMessage = async (
     logger.debug({ method }, "Handling JSONRPC notification");
 
     try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-        Accept: "application/json, text/event-stream",
-        ...config.extraHeaders,
-      };
+      const headers = buildRequestHeaders(config);
 
       const sessionId = config.sessionManager.getSessionId();
       if (sessionId) {

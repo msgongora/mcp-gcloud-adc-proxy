@@ -507,7 +507,7 @@ describe("access token mode", () => {
     );
   });
 
-  it("Authorization in extraHeaders cannot override the auth header", async () => {
+  it("protects internal headers case-insensitively", async () => {
     (mockAuthClient.getIdToken as Mock).mockResolvedValue({
       type: "success",
       token: "real-token",
@@ -527,18 +527,25 @@ describe("access token mode", () => {
       authClient: mockAuthClient,
       httpClient: mockHttpClient,
       sessionManager: mockSessionManager,
-      extraHeaders: { Authorization: "Bearer bad-token" },
+      extraHeaders: {
+        authorization: "Bearer bad-token",
+        accept: "text/plain",
+        "content-type": "text/plain",
+        "mcp-session-id": "spoofed-session",
+        "x-impersonator-id-token": "spoofed-token",
+      },
     });
 
     await proxy.handleRequest(request);
 
-    expect(mockHttpClient.post).toHaveBeenCalledWith(
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: "Bearer real-token",
-        }),
-      }),
-    );
+    const postConfig = (mockHttpClient.post as Mock).mock.calls[0]?.[0] as {
+      headers: Record<string, string>;
+    };
+    expect(postConfig.headers).toEqual({
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      Authorization: "Bearer real-token",
+    });
   });
 
   it("forwards extraHeaders in notification path", async () => {

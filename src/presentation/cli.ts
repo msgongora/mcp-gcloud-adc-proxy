@@ -151,7 +151,9 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       audiences: options.audiences,
       includeEmail: options.includeEmail,
       useAccessToken: options.useAccessToken,
-      extraHeaders: options.extraHeaders,
+      extraHeaderNames: options.extraHeaders
+        ? Object.keys(options.extraHeaders)
+        : undefined,
     },
     "Executing proxy command",
   );

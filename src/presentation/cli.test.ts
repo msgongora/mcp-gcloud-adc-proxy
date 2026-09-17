@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../libs/logging/logger.js";
 import * as startProxyModule from "../usecase/start-proxy.js";
 import {
   type CliOptions,
@@ -204,6 +205,22 @@ describe("CLI", () => {
           extraHeaders: { "X-goog-user-project": "my-project" },
         }),
       );
+    });
+
+    it("logs header names without logging header values", async () => {
+      const loggerInfo = vi.spyOn(logger, "info");
+      const options: CliOptions = {
+        url: "https://example.com",
+        timeout: 60000,
+        extraHeaders: { "X-Api-Key": "secret-value" },
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      const logFields = loggerInfo.mock.calls[0]?.[0];
+      expect(logFields).toMatchObject({ extraHeaderNames: ["X-Api-Key"] });
+      expect(logFields).not.toHaveProperty("extraHeaders");
     });
   });
 
