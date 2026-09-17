@@ -36,4 +36,5 @@ export type ProxyOptions = {
   includeEmail?: boolean;
   useAccessToken?: boolean;
   extraHeaders?: Record<string, string>;
+  forwardImpersonatorToken?: boolean;
 };

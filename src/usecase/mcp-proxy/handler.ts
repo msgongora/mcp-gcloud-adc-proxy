@@ -65,6 +65,26 @@ const buildAuthHeader = async (
   return { type: "success", value: `Bearer ${result.token}` };
 };
 
+const attachImpersonatorHeader = async (
+  config: ProxyConfig,
+  headers: Record<string, string>,
+): Promise<void> => {
+  if (!config.authClient.getImpersonatorIdToken) {
+    return;
+  }
+
+  const result = await config.authClient.getImpersonatorIdToken();
+  if (result.type === "success") {
+    headers["X-Impersonator-Id-Token"] = result.token;
+    return;
+  }
+
+  logger.warn(
+    { error: result.error },
+    "Impersonator ID token unavailable; continuing without it",
+  );
+};
+
 const handleRequest = async (
   config: ProxyConfig,
   request: JSONRPCRequest,
@@ -98,6 +118,7 @@ const handleRequest = async (
     }
 
     headers.Authorization = authResult.value;
+    await attachImpersonatorHeader(config, headers);
 
     const httpResponse = await config.httpClient.post({
       url: config.targetUrl,
@@ -196,6 +217,7 @@ const handleMessage = async (
       }
 
       headers.Authorization = authResult.value;
+      await attachImpersonatorHeader(config, headers);
 
       const httpResponse = await config.httpClient.post({
         url: config.targetUrl,

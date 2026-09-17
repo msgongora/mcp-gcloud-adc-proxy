@@ -17,9 +17,13 @@ type GoogleAuthState = {
   googleAuth: GoogleAuth;
   tokenCache: TokenCache;
   accessTokenCache: AccessTokenCache;
+  impersonatorTokenCache: TokenCache;
   serviceAccountEmail?: string;
   includeEmail: boolean;
+  emitImpersonatorToken: boolean;
 };
+
+const impersonatorCacheKey = "impersonator";
 
 const isValidAudience = (
   audience: string,
@@ -336,6 +340,79 @@ const refreshToken = async (
   return getIdToken(state, audience);
 };
 
+const fetchImpersonatorIdToken = async (
+  state: GoogleAuthState,
+): Promise<GetIdTokenResult> => {
+  try {
+    const client = await state.googleAuth.getClient();
+    if (!("refreshTokenNoCache" in client)) {
+      return {
+        type: "error",
+        error: {
+          kind: "no-credentials",
+          message:
+            "ADC is not a user credential; cannot obtain an impersonator ID token.",
+        },
+      };
+    }
+
+    const refreshTokenNoCache = (
+      client as unknown as {
+        refreshTokenNoCache: () => Promise<{
+          tokens: { id_token?: string };
+        }>;
+      }
+    ).refreshTokenNoCache.bind(client);
+    const { tokens } = await refreshTokenNoCache();
+    const idToken = tokens.id_token;
+
+    if (!idToken) {
+      return {
+        type: "error",
+        error: {
+          kind: "invalid-token",
+          message: "Refresh response did not include an ID token.",
+        },
+      };
+    }
+
+    const expiresAt = extractTokenExpiration(idToken);
+    state.impersonatorTokenCache[impersonatorCacheKey] = {
+      token: idToken,
+      expiresAt,
+    };
+
+    return { type: "success", token: idToken, expiresAt };
+  } catch (error) {
+    logger.error(
+      { error: error instanceof Error ? error.message : "Unknown error" },
+      "Failed to fetch impersonator ID token",
+    );
+    return {
+      type: "error",
+      error: {
+        kind: "token-fetch-failed",
+        message: `Failed to fetch impersonator ID token: ${error instanceof Error ? error.message : "Unknown error"}`,
+      },
+    };
+  }
+};
+
+const getImpersonatorIdToken = async (
+  state: GoogleAuthState,
+): Promise<GetIdTokenResult> => {
+  const cached = state.impersonatorTokenCache[impersonatorCacheKey];
+  if (cached && isTokenValid(cached.expiresAt)) {
+    return {
+      type: "success",
+      token: cached.token,
+      expiresAt: cached.expiresAt,
+    };
+  }
+
+  return fetchImpersonatorIdToken(state);
+};
+
 const fetchNewAccessToken = async (
   state: GoogleAuthState,
 ): Promise<GetAccessTokenResult> => {
@@ -439,7 +516,9 @@ const createGoogleAuthState = (config: AuthConfig = {}): GoogleAuthState => {
     googleAuth: new GoogleAuth(authOptions),
     tokenCache: {},
     accessTokenCache: null,
+    impersonatorTokenCache: {},
     includeEmail: config.includeEmail ?? true,
+    emitImpersonatorToken: config.emitImpersonatorToken ?? false,
     ...(config.serviceAccountEmail && {
       serviceAccountEmail: config.serviceAccountEmail,
     }),
@@ -456,5 +535,8 @@ export function createAuthClient(config: AuthConfig = {}): AuthClient {
     ...(config.useAccessToken && {
       getAccessToken: () => getAccessToken(state),
     }),
+    ...(state.emitImpersonatorToken && state.serviceAccountEmail
+      ? { getImpersonatorIdToken: () => getImpersonatorIdToken(state) }
+      : {}),
   };
 }

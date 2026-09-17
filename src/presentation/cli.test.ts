@@ -190,6 +190,22 @@ describe("CLI", () => {
       );
     });
 
+    it("passes forwardImpersonatorToken to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://example.com",
+        timeout: 60000,
+        impersonateServiceAccount: "test-sa@project.iam.gserviceaccount.com",
+        forwardImpersonatorToken: true,
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({ forwardImpersonatorToken: true }),
+      );
+    });
+
     it("passes extraHeaders to startProxy", async () => {
       const options: CliOptions = {
         url: "https://example.com",

@@ -53,6 +53,25 @@ npx mcp-gcloud-adc-proxy \
 - The ADC principal must have the `roles/iam.serviceAccountTokenCreator` role on the target service account
 - The target service account must have the necessary permissions to access the remote MCP server
 
+#### Forwarding the original user's identity
+
+When impersonation is enabled and `--forward-impersonator-token` is passed,
+the proxy attaches an `X-Impersonator-Id-Token` header containing an ID token
+for the original ADC user. The impersonated service account token remains in the
+`Authorization` header.
+
+```bash
+npx mcp-gcloud-adc-proxy \
+  --url https://your-cloud-run-service.run.app \
+  --impersonate-service-account your-sa@your-project.iam.gserviceaccount.com \
+  --forward-impersonator-token
+```
+
+This option is disabled by default. The additional header is available only when
+ADC uses user credentials, such as credentials created by
+`gcloud auth application-default login`. If the original user's token cannot be
+obtained, the request continues without the header.
+
 ### Custom Audience
 
 By default, the target URL is used as the audience for the ID token. You can override this with the `--audiences` option:

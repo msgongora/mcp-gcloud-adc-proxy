@@ -47,6 +47,11 @@ const proxyCommand = define({
       type: "boolean",
       description: "Include email in ID token (default: true)",
     },
+    "forward-impersonator-token": {
+      type: "boolean",
+      description:
+        "When impersonating, forward the original ADC user's ID token in X-Impersonator-Id-Token (default: false)",
+    },
     "access-token": {
       type: "boolean",
       description:
@@ -75,7 +80,10 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
 $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences https://example.com
 
 # Google Knowledge MCP (OAuth2 access token mode)
-$ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access-token --header X-goog-user-project=my-project`,
+$ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access-token --header X-goog-user-project=my-project
+
+# Forward the original user identity while impersonating a service account
+$ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-service-account sa@project.iam.gserviceaccount.com --forward-impersonator-token`,
   run: async (ctx) => {
     const {
       url,
@@ -83,6 +91,7 @@ $ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access
       "impersonate-service-account": impersonateServiceAccount,
       audiences,
       "include-email": includeEmail,
+      "forward-impersonator-token": forwardImpersonatorToken,
       "access-token": accessToken,
     } = ctx.values;
     const rawHeaders = ctx.values.header as string[] | undefined;
@@ -94,6 +103,9 @@ $ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access
       }),
       ...(typeof audiences === "string" && { audiences }),
       ...(typeof includeEmail === "boolean" && { includeEmail }),
+      ...(typeof forwardImpersonatorToken === "boolean" && {
+        forwardImpersonatorToken,
+      }),
       ...(accessToken === true && { useAccessToken: true }),
       ...(rawHeaders?.length && { extraHeaders: parseHeaders(rawHeaders) }),
     });
@@ -108,6 +120,7 @@ export type CliOptions = {
   includeEmail?: boolean;
   useAccessToken?: boolean;
   extraHeaders?: Record<string, string>;
+  forwardImpersonatorToken?: boolean;
 };
 
 export function validateCliOptions(options: CliOptions): void {
@@ -151,6 +164,7 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       audiences: options.audiences,
       includeEmail: options.includeEmail,
       useAccessToken: options.useAccessToken,
+      forwardImpersonatorToken: options.forwardImpersonatorToken,
       extraHeaderNames: options.extraHeaders
         ? Object.keys(options.extraHeaders)
         : undefined,
@@ -172,6 +186,9 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
     }),
     ...(options.useAccessToken && { useAccessToken: true }),
     ...(options.extraHeaders && { extraHeaders: options.extraHeaders }),
+    ...(options.forwardImpersonatorToken !== undefined && {
+      forwardImpersonatorToken: options.forwardImpersonatorToken,
+    }),
   });
 
   if (result.type === "error") {

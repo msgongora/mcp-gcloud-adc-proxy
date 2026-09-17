@@ -13,6 +13,14 @@ const callGetAccessToken = (client: AuthClient) => {
   return client.getAccessToken();
 };
 
+const callGetImpersonatorIdToken = (client: AuthClient) => {
+  const getImpersonatorIdToken = client.getImpersonatorIdToken;
+  if (!getImpersonatorIdToken) {
+    throw new Error("Expected getImpersonatorIdToken to be available");
+  }
+  return getImpersonatorIdToken();
+};
+
 // google-auth-libraryモック（使用されていないため削除）
 
 describe("AuthClient", () => {
@@ -256,6 +264,58 @@ describe("createAuthClient", () => {
 
     const client = createAuthClient(config);
     expect(client.getAccessToken).toBeUndefined();
+  });
+
+  it("exposes impersonator tokens only when explicitly enabled", () => {
+    const enabledClient = createAuthClient({
+      serviceAccountEmail: "test-sa@project.iam.gserviceaccount.com",
+      emitImpersonatorToken: true,
+    });
+    const disabledClient = createAuthClient({
+      serviceAccountEmail: "test-sa@project.iam.gserviceaccount.com",
+    });
+    const nonImpersonatingClient = createAuthClient({
+      emitImpersonatorToken: true,
+    });
+
+    expect(enabledClient.getImpersonatorIdToken).toBeTypeOf("function");
+    expect(disabledClient.getImpersonatorIdToken).toBeUndefined();
+    expect(nonImpersonatingClient.getImpersonatorIdToken).toBeUndefined();
+  });
+});
+
+describe("getImpersonatorIdToken", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("fetches and caches the original ADC user's ID token", async () => {
+    const { GoogleAuth } = await import("google-auth-library");
+    const expiration = Math.floor((Date.now() + 60 * 60 * 1000) / 1000);
+    const idToken = `header.${Buffer.from(
+      JSON.stringify({ exp: expiration }),
+    ).toString("base64")}.signature`;
+    const refreshTokenNoCache = vi.fn().mockResolvedValue({
+      tokens: { id_token: idToken },
+    });
+    vi.spyOn(GoogleAuth.prototype, "getClient").mockResolvedValue({
+      refreshTokenNoCache,
+    } as never);
+
+    const client = createAuthClient({
+      serviceAccountEmail: "test-sa@project.iam.gserviceaccount.com",
+      emitImpersonatorToken: true,
+    });
+    const first = await callGetImpersonatorIdToken(client);
+    const second = await callGetImpersonatorIdToken(client);
+
+    expect(first).toMatchObject({ type: "success", token: idToken });
+    expect(second).toMatchObject({ type: "success", token: idToken });
+    expect(refreshTokenNoCache).toHaveBeenCalledTimes(1);
   });
 });
 

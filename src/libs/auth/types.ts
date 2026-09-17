@@ -2,6 +2,7 @@ export type AuthClient = {
   getIdToken: (audience: string) => Promise<GetIdTokenResult>;
   refreshToken: (audience: string) => Promise<GetIdTokenResult>;
   getAccessToken?: () => Promise<GetAccessTokenResult>;
+  getImpersonatorIdToken?: () => Promise<GetIdTokenResult>;
 };
 
 export type GetIdTokenResult =
@@ -32,4 +33,5 @@ export type AuthConfig = {
   serviceAccountEmail?: string;
   includeEmail?: boolean;
   useAccessToken?: boolean;
+  emitImpersonatorToken?: boolean;
 };

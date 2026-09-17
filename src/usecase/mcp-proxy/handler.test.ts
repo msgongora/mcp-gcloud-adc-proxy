@@ -548,6 +548,79 @@ describe("access token mode", () => {
     });
   });
 
+  it("forwards the impersonator ID token when available", async () => {
+    (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "service-account-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    const getImpersonatorIdToken = vi.fn().mockResolvedValue({
+      type: "success",
+      token: "impersonator-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    mockAuthClient.getImpersonatorIdToken = getImpersonatorIdToken;
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: successResponse,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+    });
+
+    await proxy.handleRequest(request);
+
+    expect(mockHttpClient.post).toHaveBeenCalledWith(
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer service-account-token",
+          "X-Impersonator-Id-Token": "impersonator-token",
+        }),
+      }),
+    );
+  });
+
+  it("continues without the impersonator header when token retrieval fails", async () => {
+    (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+      type: "success",
+      token: "service-account-token",
+      expiresAt: new Date(Date.now() + 3600000),
+    });
+    const getImpersonatorIdToken = vi.fn().mockResolvedValue({
+      type: "error",
+      error: { kind: "token-fetch-failed", message: "refresh failed" },
+    });
+    mockAuthClient.getImpersonatorIdToken = getImpersonatorIdToken;
+    (mockHttpClient.post as Mock).mockResolvedValue({
+      type: "success",
+      data: successResponse,
+      status: 200,
+      headers: {},
+    });
+
+    const proxy = createMcpProxy({
+      targetUrl: "https://example.com/api",
+      timeout: 5000,
+      authClient: mockAuthClient,
+      httpClient: mockHttpClient,
+      sessionManager: mockSessionManager,
+    });
+
+    await proxy.handleRequest(request);
+
+    const postConfig = (mockHttpClient.post as Mock).mock.calls[0]?.[0] as {
+      headers: Record<string, string>;
+    };
+    expect(postConfig.headers).not.toHaveProperty("X-Impersonator-Id-Token");
+  });
+
   it("forwards extraHeaders in notification path", async () => {
     const notification = {
       jsonrpc: "2.0" as const,

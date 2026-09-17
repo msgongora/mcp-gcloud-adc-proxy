@@ -52,6 +52,9 @@ export async function startProxy(
         includeEmail: options.includeEmail,
       }),
       ...(options.useAccessToken && { useAccessToken: true }),
+      emitImpersonatorToken: Boolean(
+        options.impersonateServiceAccount && options.forwardImpersonatorToken,
+      ),
     });
 
     // HTTPクライアントの初期化
