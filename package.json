@@ -60,7 +60,7 @@
     "@biomejs/biome": "^2.6.10",
     "@modelcontextprotocol/inspector": "^2.18.0",
     "@power-assert/runtime": "^0.3.2",
-    "@types/node": "^24.19.4",
+    "@types/node": "^22.20.7",
     "@vitest/coverage-v8": "^4.1.12",
     "knip": "^5.88.1",
     "rollup-plugin-power-assert": "^0.2.2",
