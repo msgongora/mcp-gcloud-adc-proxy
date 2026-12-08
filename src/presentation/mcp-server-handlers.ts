@@ -31,6 +31,9 @@ const unwrapProxyResponse = (
     );
   }
 
+  if (!("result" in proxyResponse)) {
+    return {};
+  }
   return (proxyResponse.result as Record<string, unknown> | undefined) ?? {};
 };
 

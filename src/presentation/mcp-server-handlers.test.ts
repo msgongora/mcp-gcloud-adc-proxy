@@ -80,6 +80,22 @@ describe("registerProxyHandlers", () => {
         /Invalid response format from target server/,
       );
     });
+
+    it("returns an empty result when the response has neither result nor error", async () => {
+      const { server, getFallbackHandler } = buildServerStub();
+      registerProxyHandlers(server, {
+        proxy: buildProxyStub({
+          jsonrpc: "2.0",
+          id: "proxy-1",
+        } as unknown as JSONRPCResponse),
+        idGenerator: () => "proxy-1",
+      });
+
+      const handler = getFallbackHandler();
+      const result = await handler?.({ method: "tools/call" }, {});
+
+      expect(result).toEqual({});
+    });
   });
 
   describe("initialize handler", () => {

@@ -28,7 +28,6 @@ export async function setupSimpleMcpServer(
           listChanged: true,
         },
         prompts: {},
-        sampling: {},
       },
     },
   );
