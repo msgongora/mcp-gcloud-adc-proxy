@@ -53,8 +53,8 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "google-auth-library": "^11.4.0",
     "gunshi": "^0.26.3",
-    "pino": "^9.9.0",
-    "pino-pretty": "^13.1.1"
+    "pino": "^9.14.0",
+    "pino-pretty": "^13.2.0"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.1.4",
