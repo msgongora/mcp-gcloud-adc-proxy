@@ -30,7 +30,7 @@
     "build": "tsdown",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "debug": "MCP_PROXY_LOG_LEVEL=debug mcp-inspector tsx src/index.ts",
+    "debug": "mcp-inspector -e LOG_LEVEL=debug tsx src/index.ts",
     "debug:build": "bun run build && mcp-inspector node dist/index.js",
     "inspector": "mcp-inspector tsx src/index.ts",
     "test": "vitest run",
