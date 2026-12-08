@@ -33,6 +33,7 @@ export type ProxyOptions = {
   timeout: number;
   impersonateServiceAccount?: string;
   audiences?: string;
+  allowAudienceMismatch?: boolean;
   includeEmail?: boolean;
   useAccessToken?: boolean;
   accessTokenAllowedHosts?: string[];

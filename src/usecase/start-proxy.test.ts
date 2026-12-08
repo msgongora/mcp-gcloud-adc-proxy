@@ -71,6 +71,22 @@ describe("startProxy", () => {
     });
   });
 
+  it("rejects an ID token audience for a different host", async () => {
+    const result = await startProxy({
+      url: "https://attacker.example.com/mcp",
+      timeout: 1000,
+      audiences: "https://victim.a.run.app",
+    });
+
+    expect(result).toEqual({
+      type: "error",
+      error: {
+        kind: "validation-error",
+        message: expect.stringContaining("--allow-audience-mismatch"),
+      },
+    });
+  });
+
   it("warns once on stderr when impersonator token forwarding is enabled", async () => {
     const stderrWrite = vi
       .spyOn(process.stderr, "write")

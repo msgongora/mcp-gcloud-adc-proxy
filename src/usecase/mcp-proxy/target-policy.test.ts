@@ -1,10 +1,85 @@
 import { describe, expect, it } from "vitest";
 import {
+  checkAudienceBinding,
   checkImpersonatorForwarding,
   checkTargetPolicy,
 } from "./target-policy.js";
 
 const serviceAccount = "sa@project.iam.gserviceaccount.com";
+
+describe("checkAudienceBinding", () => {
+  const url = new URL("https://svc-abc.a.run.app/mcp");
+
+  it("passes when --audiences is omitted", () => {
+    expect(checkAudienceBinding({ url })).toEqual({ type: "success" });
+  });
+
+  it("passes when the audience host matches the URL host", () => {
+    expect(
+      checkAudienceBinding({ url, audiences: "https://SVC-ABC.a.run.app" }),
+    ).toEqual({ type: "success" });
+  });
+
+  it("rejects an audience for a different host", () => {
+    expect(
+      checkAudienceBinding({ url, audiences: "https://victim.a.run.app" }),
+    ).toEqual({
+      type: "error",
+      error: {
+        kind: "audience-mismatch",
+        message: expect.stringContaining("--allow-audience-mismatch"),
+      },
+    });
+  });
+
+  it("allows a different host with allowAudienceMismatch", () => {
+    expect(
+      checkAudienceBinding({
+        url,
+        audiences: "https://victim.a.run.app",
+        allowAudienceMismatch: true,
+      }),
+    ).toEqual({ type: "success" });
+  });
+
+  it("rejects a non-URL audience without allowAudienceMismatch", () => {
+    expect(
+      checkAudienceBinding({
+        url,
+        audiences: "123-abc.apps.googleusercontent.com",
+      }),
+    ).toMatchObject({ type: "error", error: { kind: "audience-mismatch" } });
+  });
+
+  it("allows a non-URL audience with allowAudienceMismatch", () => {
+    expect(
+      checkAudienceBinding({
+        url,
+        audiences: "123-abc.apps.googleusercontent.com",
+        allowAudienceMismatch: true,
+      }),
+    ).toEqual({ type: "success" });
+  });
+
+  it("passes for loopback URLs without the flag", () => {
+    expect(
+      checkAudienceBinding({
+        url: new URL("http://localhost:3000/mcp"),
+        audiences: "https://svc-abc.a.run.app",
+      }),
+    ).toEqual({ type: "success" });
+  });
+
+  it("does not apply in access-token mode", () => {
+    expect(
+      checkAudienceBinding({
+        url: new URL("https://developerknowledge.googleapis.com/mcp"),
+        audiences: "https://victim.a.run.app",
+        useAccessToken: true,
+      }),
+    ).toEqual({ type: "success" });
+  });
+});
 
 describe("checkImpersonatorForwarding", () => {
   it("is disabled when forwarding is not requested", () => {

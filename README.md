@@ -35,8 +35,8 @@ npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app
 # With service account impersonation
 npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --impersonate-service-account sa@project.iam.gserviceaccount.com
 
-# With custom audience
-npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --audiences https://example.com
+# With custom audience (different host requires --allow-audience-mismatch)
+npx mcp-gcloud-adc-proxy --url https://mcp.example.com --audiences https://your-cloud-run-service.run.app --allow-audience-mismatch
 ```
 
 The `--url` must use HTTPS. Plain HTTP is accepted only for loopback hosts
@@ -148,9 +148,34 @@ By default, the target URL is used as the audience for the ID token. You can ove
 
 ```bash
 npx mcp-gcloud-adc-proxy \
-  --url https://your-cloud-run-service.run.app \
-  --audiences https://custom-audience.example.com
+  --url https://your-cloud-run-service.run.app/mcp \
+  --audiences https://your-cloud-run-service.run.app
 ```
+
+The ID token is sent to the `--url` host, and it is valid for whatever service
+accepts its audience. If the audience names a different host, the `--url` host
+receives a token it could replay against that other service. For that reason,
+an `--audiences` value must have the same host as `--url`, unless you pass
+`--allow-audience-mismatch`. The same applies when the audience is not a URL
+at all. Typical cases that need the flag:
+
+- A custom domain or external HTTPS load balancer in front of Cloud Run, where
+  `--url` is the custom domain and the audience is the `*.run.app` URL or a
+  custom audience configured on the service.
+- Identity-Aware Proxy (IAP), where the audience is the IAP OAuth client ID
+  (for example `123-abc.apps.googleusercontent.com`) and you impersonate a
+  service account.
+
+```bash
+npx mcp-gcloud-adc-proxy \
+  --url https://mcp.example.com/mcp \
+  --audiences https://your-cloud-run-service.run.app \
+  --allow-audience-mismatch
+```
+
+The check does not apply when `--audiences` is omitted, when `--url` is a
+loopback host (`localhost`, `127.0.0.0/8`, `[::1]`), or in `--access-token`
+mode.
 
 ### Setup to Claude Code
 

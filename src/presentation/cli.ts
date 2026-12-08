@@ -42,7 +42,13 @@ const proxyCommand = define({
     },
     audiences: {
       type: "string",
-      description: "ID token audience (optional, defaults to target URL)",
+      description:
+        "ID token audience (optional, defaults to target URL). Must have the same host as --url unless --allow-audience-mismatch is given",
+    },
+    "allow-audience-mismatch": {
+      type: "boolean",
+      description:
+        "Allow an --audiences value whose host differs from --url, or that is not a URL (custom domain or load balancer in front of Cloud Run, IAP OAuth client ID). The --url host receives a token valid for that audience",
     },
     "include-email": {
       type: "boolean",
@@ -89,8 +95,11 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app -t 60000
 # With service account impersonation
 $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-service-account sa@project.iam.gserviceaccount.com
 
-# With custom audience
-$ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --audiences https://example.com
+# With custom audience on the same host
+$ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app/mcp --audiences https://my-service-abc123-uc.a.run.app
+
+# Custom domain in front of Cloud Run (audience on a different host)
+$ mcp-gcloud-adc-proxy -u https://mcp.example.com/mcp --audiences https://my-service-abc123-uc.a.run.app --allow-audience-mismatch
 
 # Google Knowledge MCP (OAuth2 access token mode)
 $ mcp-gcloud-adc-proxy -u https://developerknowledge.googleapis.com/mcp --access-token --header X-goog-user-project=my-project
@@ -103,6 +112,7 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
       timeout,
       "impersonate-service-account": impersonateServiceAccount,
       audiences,
+      "allow-audience-mismatch": allowAudienceMismatch,
       "include-email": includeEmail,
       "forward-impersonator-token": forwardImpersonatorToken,
       "access-token": accessToken,
@@ -121,6 +131,7 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
         impersonateServiceAccount,
       }),
       ...(typeof audiences === "string" && { audiences }),
+      ...(allowAudienceMismatch === true && { allowAudienceMismatch: true }),
       ...(typeof includeEmail === "boolean" && { includeEmail }),
       ...(typeof forwardImpersonatorToken === "boolean" && {
         forwardImpersonatorToken,
@@ -140,6 +151,7 @@ export type CliOptions = {
   timeout: number;
   impersonateServiceAccount?: string;
   audiences?: string;
+  allowAudienceMismatch?: boolean;
   includeEmail?: boolean;
   useAccessToken?: boolean;
   accessTokenAllowedHosts?: string[];
@@ -187,6 +199,7 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       timeout: options.timeout,
       impersonateServiceAccount: options.impersonateServiceAccount,
       audiences: options.audiences,
+      allowAudienceMismatch: options.allowAudienceMismatch,
       includeEmail: options.includeEmail,
       useAccessToken: options.useAccessToken,
       accessTokenAllowedHosts: options.accessTokenAllowedHosts,
@@ -208,6 +221,7 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       impersonateServiceAccount: options.impersonateServiceAccount,
     }),
     ...(options.audiences && { audiences: options.audiences }),
+    ...(options.allowAudienceMismatch && { allowAudienceMismatch: true }),
     ...(options.includeEmail !== undefined && {
       includeEmail: options.includeEmail,
     }),

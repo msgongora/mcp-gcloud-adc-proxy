@@ -32,6 +32,17 @@ type ImpersonatorForwardingInput = {
   impersonatorTokenAllowedHosts?: readonly string[];
 };
 
+type AudienceBindingResult =
+  | { type: "success" }
+  | { type: "error"; error: { kind: "audience-mismatch"; message: string } };
+
+type AudienceBindingInput = {
+  url: URL;
+  audiences?: string;
+  useAccessToken?: boolean;
+  allowAudienceMismatch?: boolean;
+};
+
 const googleApisDomain = "googleapis.com";
 const cloudRunDomain = "run.app";
 
@@ -93,6 +104,32 @@ export const checkTargetPolicy = (
   }
 
   return { type: "success", url };
+};
+
+export const checkAudienceBinding = (
+  input: AudienceBindingInput,
+): AudienceBindingResult => {
+  if (
+    input.useAccessToken ||
+    !input.audiences ||
+    input.allowAudienceMismatch ||
+    isLoopbackHost(input.url.hostname)
+  ) {
+    return { type: "success" };
+  }
+
+  const audienceHost = parseUrl(input.audiences)?.hostname;
+  if (audienceHost === input.url.hostname) {
+    return { type: "success" };
+  }
+
+  return {
+    type: "error",
+    error: {
+      kind: "audience-mismatch",
+      message: `--audiences ${input.audiences} does not match the --url host ${input.url.hostname}, so ${input.url.hostname} would receive an ID token that is valid for another service. Pass --allow-audience-mismatch if this is intended (custom domain, load balancer or IAP).`,
+    },
+  };
 };
 
 export const checkImpersonatorForwarding = (

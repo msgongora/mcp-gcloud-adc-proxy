@@ -6,6 +6,7 @@ import { setupSimpleMcpServer } from "../presentation/mcp-server-simple.js";
 import { createMcpProxy } from "./mcp-proxy/handler.js";
 import { createSessionManager } from "./mcp-proxy/session-manager.js";
 import {
+  checkAudienceBinding,
   checkImpersonatorForwarding,
   checkTargetPolicy,
 } from "./mcp-proxy/target-policy.js";
@@ -49,6 +50,26 @@ export async function startProxy(
       error: {
         kind: "validation-error",
         message: targetPolicy.error.message,
+      },
+    };
+  }
+
+  const audienceBinding = checkAudienceBinding({
+    url: targetPolicy.url,
+    ...(options.audiences && { audiences: options.audiences }),
+    ...(options.useAccessToken && { useAccessToken: true }),
+    ...(options.allowAudienceMismatch && { allowAudienceMismatch: true }),
+  });
+  if (audienceBinding.type === "error") {
+    logger.warn(
+      { url: options.url, error: audienceBinding.error },
+      "Audience validation failed",
+    );
+    return {
+      type: "error",
+      error: {
+        kind: "validation-error",
+        message: audienceBinding.error.message,
       },
     };
   }

@@ -243,6 +243,22 @@ describe("CLI", () => {
       );
     });
 
+    it("passes allowAudienceMismatch to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://mcp.example.com",
+        timeout: 60000,
+        audiences: "https://svc-abc.a.run.app",
+        allowAudienceMismatch: true,
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({ allowAudienceMismatch: true }),
+      );
+    });
+
     it("passes extraHeaders to startProxy", async () => {
       const options: CliOptions = {
         url: "https://example.com",
