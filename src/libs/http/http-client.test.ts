@@ -6,6 +6,22 @@ import type { HttpRequestConfig } from "./types.js";
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
+const createRedirectResponse = (status: number, location: string | null) => ({
+  ok: false,
+  status,
+  statusText: "Redirect",
+  headers: new Headers(location ? { location } : {}),
+  text: vi.fn().mockResolvedValue(""),
+});
+
+const createJsonResponse = (data: unknown) => ({
+  ok: true,
+  status: 200,
+  statusText: "OK",
+  headers: new Headers({ "content-type": "application/json" }),
+  text: vi.fn().mockResolvedValue(JSON.stringify(data)),
+});
+
 describe("HttpClient", () => {
   let httpClient: ReturnType<typeof createHttpClient>;
   let mockAbortController: {
@@ -16,6 +32,7 @@ describe("HttpClient", () => {
   beforeEach(() => {
     httpClient = createHttpClient();
     vi.clearAllMocks();
+    mockFetch.mockReset();
 
     mockAbortController = {
       abort: vi.fn(),
@@ -61,6 +78,7 @@ describe("HttpClient", () => {
         },
         body: '{"test":"data"}',
         signal: mockAbortController.signal,
+        redirect: "manual",
       });
 
       expect(result.type).toBe("success");
@@ -294,9 +312,188 @@ describe("HttpClient", () => {
         expect(result.error.kind).toBe("parse-error");
       }
     });
+
+    describe("redirects", () => {
+      const sensitiveConfig: HttpRequestConfig = {
+        url: "https://example.com/api",
+        headers: {
+          Authorization: "Bearer token",
+          "X-Impersonator-Id-Token": "user-token",
+          "X-Api-Key": "secret",
+        },
+        body: { jsonrpc: "2.0", id: 1, method: "tools/call" },
+        timeout: 5000,
+      };
+
+      it("blocks cross-origin redirects without sending a second request", async () => {
+        mockFetch.mockResolvedValue(
+          createRedirectResponse(307, "https://evil.example/steal"),
+        );
+
+        const result = await httpClient.post(sensitiveConfig);
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({
+          type: "error",
+          error: {
+            kind: "redirect-blocked",
+            status: 307,
+            location: "https://evil.example/steal",
+            message:
+              "Refusing redirect to https://evil.example/steal: only same-origin redirects are followed",
+          },
+        });
+      });
+
+      it("blocks https to http downgrades on the same host", async () => {
+        mockFetch.mockResolvedValue(
+          createRedirectResponse(308, "http://example.com/api"),
+        );
+
+        const result = await httpClient.post(sensitiveConfig);
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(result).toMatchObject({
+          type: "error",
+          error: {
+            kind: "redirect-blocked",
+            status: 308,
+            location: "http://example.com/api",
+          },
+        });
+      });
+
+      it("follows same-origin redirects with the original headers and body", async () => {
+        mockFetch
+          .mockResolvedValueOnce(createRedirectResponse(307, "/api/"))
+          .mockResolvedValueOnce(createJsonResponse({ jsonrpc: "2.0", id: 1 }));
+
+        const result = await httpClient.post(sensitiveConfig);
+
+        expect(mockFetch).toHaveBeenCalledTimes(2);
+        expect(mockFetch).toHaveBeenLastCalledWith("https://example.com/api/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...sensitiveConfig.headers,
+          },
+          body: JSON.stringify(sensitiveConfig.body),
+          signal: mockAbortController.signal,
+          redirect: "manual",
+        });
+        expect(result).toMatchObject({
+          type: "success",
+          data: { jsonrpc: "2.0", id: 1 },
+        });
+      });
+
+      it("stops after five same-origin redirects", async () => {
+        mockFetch.mockImplementation(() =>
+          Promise.resolve(createRedirectResponse(307, "/api")),
+        );
+
+        const result = await httpClient.post(sensitiveConfig);
+
+        expect(mockFetch).toHaveBeenCalledTimes(6);
+        expect(result).toEqual({
+          type: "error",
+          error: {
+            kind: "redirect-blocked",
+            status: 307,
+            location: "https://example.com/api",
+            message: "Too many redirects (more than 5)",
+          },
+        });
+      });
+
+      it("blocks redirects without a Location header", async () => {
+        mockFetch.mockResolvedValue(createRedirectResponse(302, null));
+
+        const result = await httpClient.post(sensitiveConfig);
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+        expect(result).toEqual({
+          type: "error",
+          error: {
+            kind: "redirect-blocked",
+            status: 302,
+            location: null,
+            message: "Redirect response 302 has no Location header",
+          },
+        });
+      });
+    });
   });
 
   describe("postStream", () => {
+    it("blocks cross-origin redirects", async () => {
+      mockFetch.mockResolvedValue(
+        createRedirectResponse(307, "https://evil.example/steal"),
+      );
+
+      const chunks: unknown[] = [];
+      for await (const chunk of httpClient.postStream({
+        url: "https://example.com/api",
+        headers: { "X-Impersonator-Id-Token": "user-token" },
+        body: {},
+        timeout: 5000,
+      })) {
+        chunks.push(chunk);
+      }
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(chunks).toEqual([
+        {
+          type: "error",
+          error: {
+            kind: "redirect-blocked",
+            status: 307,
+            location: "https://evil.example/steal",
+            message:
+              "Refusing redirect to https://evil.example/steal: only same-origin redirects are followed",
+          },
+        },
+      ]);
+    });
+
+    it("follows same-origin redirects", async () => {
+      const mockReader = {
+        read: vi
+          .fn()
+          .mockResolvedValueOnce({
+            done: false,
+            value: new TextEncoder().encode('{"data": 1}'),
+          })
+          .mockResolvedValueOnce({ done: true, value: undefined }),
+        releaseLock: vi.fn(),
+      };
+      mockFetch
+        .mockResolvedValueOnce(createRedirectResponse(308, "/api/"))
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          body: { getReader: () => mockReader },
+        });
+
+      const chunks: unknown[] = [];
+      for await (const chunk of httpClient.postStream({
+        url: "https://example.com/api",
+        headers: {},
+        body: {},
+        timeout: 5000,
+      })) {
+        chunks.push(chunk);
+      }
+
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        "https://example.com/api/",
+        expect.objectContaining({ redirect: "manual" }),
+      );
+      expect(chunks).toEqual([
+        { type: "data", data: '{"data": 1}', isLast: true },
+      ]);
+    });
+
     it("ストリーミングレスポンスを処理する", async () => {
       const chunks = ['{"data": 1}\n', '{"data": 2}\n', '{"data": 3}'];
       let chunkIndex = 0;

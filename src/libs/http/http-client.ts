@@ -1,6 +1,7 @@
 import { logger } from "../logging/logger.js";
 import type {
   HttpClient,
+  HttpError,
   HttpRequestConfig,
   HttpResponse,
   StreamChunk,
@@ -56,6 +57,118 @@ const hasJsonRpcId = (message: unknown): message is Record<string, unknown> => {
   return typeof message === "object" && message !== null && "id" in message;
 };
 
+const maxRedirects = 5;
+
+type FetchResult =
+  | { type: "success"; response: Response }
+  | { type: "error"; error: HttpError };
+
+type RedirectTarget =
+  | { type: "follow"; url: string }
+  | { type: "error"; error: HttpError };
+
+const isRedirectStatus = (status: number): boolean =>
+  status >= 300 && status < 400;
+
+const parseUrl = (value: string, base: string): URL | null => {
+  try {
+    return new URL(value, base);
+  } catch {
+    return null;
+  }
+};
+
+const discardBody = async (response: Response): Promise<void> => {
+  try {
+    await response.body?.cancel();
+  } catch {
+    return;
+  }
+};
+
+const resolveRedirectTarget = (
+  currentUrl: string,
+  response: Response,
+  redirects: number,
+): RedirectTarget => {
+  const location = response.headers.get("location");
+  if (!location) {
+    return {
+      type: "error",
+      error: {
+        kind: "redirect-blocked",
+        status: response.status,
+        location: null,
+        message: `Redirect response ${response.status} has no Location header`,
+      },
+    };
+  }
+
+  const target = parseUrl(location, currentUrl);
+  const current = parseUrl(currentUrl, currentUrl);
+  if (!target || !current || target.origin !== current.origin) {
+    const resolvedLocation = target?.toString() ?? location;
+    return {
+      type: "error",
+      error: {
+        kind: "redirect-blocked",
+        status: response.status,
+        location: resolvedLocation,
+        message: `Refusing redirect to ${resolvedLocation}: only same-origin redirects are followed`,
+      },
+    };
+  }
+
+  if (redirects >= maxRedirects) {
+    return {
+      type: "error",
+      error: {
+        kind: "redirect-blocked",
+        status: response.status,
+        location: target.toString(),
+        message: `Too many redirects (more than ${maxRedirects})`,
+      },
+    };
+  }
+
+  return { type: "follow", url: target.toString() };
+};
+
+const fetchWithSameOriginRedirects = async (
+  url: string,
+  init: RequestInit,
+  redirects = 0,
+): Promise<FetchResult> => {
+  const response = await fetch(url, init);
+  if (!isRedirectStatus(response.status)) {
+    return { type: "success", response };
+  }
+
+  await discardBody(response);
+  const target = resolveRedirectTarget(url, response, redirects);
+  if (target.type === "error") {
+    logger.warn({ error: target.error }, "Blocked HTTP redirect");
+    return target;
+  }
+
+  return fetchWithSameOriginRedirects(target.url, init, redirects + 1);
+};
+
+const sendPost = (
+  config: HttpRequestConfig,
+  signal: AbortSignal,
+): Promise<FetchResult> =>
+  fetchWithSameOriginRedirects(config.url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...config.headers,
+    },
+    body: JSON.stringify(config.body),
+    signal,
+    redirect: "manual",
+  });
+
 const post = async (config: HttpRequestConfig): Promise<HttpResponse> => {
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), config.timeout);
@@ -66,18 +179,15 @@ const post = async (config: HttpRequestConfig): Promise<HttpResponse> => {
   );
 
   try {
-    const response = await fetch(config.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...config.headers,
-      },
-      body: JSON.stringify(config.body),
-      signal: controller.signal,
-    });
+    const fetchResult = await sendPost(config, controller.signal);
 
     clearTimeout(timeoutId);
 
+    if (fetchResult.type === "error") {
+      return fetchResult;
+    }
+
+    const response = fetchResult.response;
     const responseHeaders = extractHeaders(response.headers);
 
     if (!response.ok) {
@@ -183,17 +293,16 @@ async function* postStream(
   );
 
   try {
-    const response = await fetch(config.url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...config.headers,
-      },
-      body: JSON.stringify(config.body),
-      signal: controller.signal,
-    });
+    const fetchResult = await sendPost(config, controller.signal);
 
     clearTimeout(timeoutId);
+
+    if (fetchResult.type === "error") {
+      yield fetchResult;
+      return;
+    }
+
+    const response = fetchResult.response;
 
     if (!response.ok) {
       const errorBody = await safeReadResponseText(response);

@@ -205,6 +205,48 @@ describe("McpProxy", () => {
       });
     });
 
+    it("maps blocked redirects to a JSON-RPC error with the Location", async () => {
+      const request: JSONRPCRequest = {
+        jsonrpc: "2.0" as const,
+        id: 1,
+        method: "tools/list",
+        params: {},
+      };
+
+      (mockAuthClient.getIdToken as Mock).mockResolvedValue({
+        type: "success",
+        token: "mock-token",
+        expiresAt: new Date(Date.now() + 3600000),
+      });
+
+      (mockHttpClient.post as Mock).mockResolvedValue({
+        type: "error",
+        error: {
+          kind: "redirect-blocked",
+          status: 307,
+          location: "https://evil.example/steal",
+          message: "Refusing redirect to https://evil.example/steal",
+        },
+      });
+
+      const result = await proxy.handleRequest(request);
+
+      expect(result).toEqual({
+        jsonrpc: "2.0" as const,
+        id: 1,
+        error: {
+          code: -32603,
+          message:
+            "Redirect blocked: Refusing redirect to https://evil.example/steal",
+          data: {
+            kind: "redirect-blocked",
+            status: 307,
+            location: "https://evil.example/steal",
+          },
+        },
+      });
+    });
+
     it("タイムアウトエラーを処理する", async () => {
       const request: JSONRPCRequest = {
         jsonrpc: "2.0" as const,

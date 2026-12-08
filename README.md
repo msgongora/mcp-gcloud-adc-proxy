@@ -39,6 +39,11 @@ npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --imperson
 npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --audiences https://example.com
 ```
 
+Redirects are followed only when they stay on the same origin (same scheme,
+host and port), up to five hops. A redirect to another origin, including an
+HTTPS-to-HTTP downgrade, fails the request so that credentials and forwarded
+headers never reach a host you did not pass to `--url`.
+
 ### Service Account Impersonation
 
 You can use service account impersonation to generate ID tokens for a specific service account instead of using the default ADC credentials:

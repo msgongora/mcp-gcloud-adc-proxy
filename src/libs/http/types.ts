@@ -24,6 +24,12 @@ export type HttpError =
   | { kind: "timeout"; message: string }
   | { kind: "http-error"; status: number; message: string; body?: string }
   | {
+      kind: "redirect-blocked";
+      status: number;
+      location: string | null;
+      message: string;
+    }
+  | {
       kind: "parse-error";
       message: string;
       originalError?: unknown;

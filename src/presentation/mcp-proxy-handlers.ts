@@ -101,6 +101,18 @@ export const createErrorResponseFromHttpError = (
       });
     }
 
+    case "redirect-blocked":
+      return createErrorResponse(
+        id,
+        -32603,
+        `Redirect blocked: ${httpError.message}`,
+        {
+          kind: httpError.kind,
+          status: httpError.status,
+          location: httpError.location,
+        },
+      );
+
     case "parse-error":
       return createErrorResponse(
         id,
