@@ -38,4 +38,5 @@ export type ProxyOptions = {
   accessTokenAllowedHosts?: string[];
   extraHeaders?: Record<string, string>;
   forwardImpersonatorToken?: boolean;
+  impersonatorTokenAllowedHosts?: string[];
 };

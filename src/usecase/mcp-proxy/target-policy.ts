@@ -15,7 +15,30 @@ type TargetPolicyInput = {
   accessTokenAllowedHosts?: readonly string[];
 };
 
+type ImpersonatorForwardingError =
+  | { kind: "forwarding-requires-impersonation"; message: string }
+  | { kind: "insecure-scheme"; message: string }
+  | { kind: "host-not-allowed"; message: string };
+
+type ImpersonatorForwardingResult =
+  | { type: "success"; enabled: false }
+  | { type: "success"; enabled: true; warning: string }
+  | { type: "error"; error: ImpersonatorForwardingError };
+
+type ImpersonatorForwardingInput = {
+  url: URL;
+  forwardImpersonatorToken?: boolean;
+  impersonateServiceAccount?: string;
+  impersonatorTokenAllowedHosts?: readonly string[];
+};
+
 const googleApisDomain = "googleapis.com";
+const cloudRunDomain = "run.app";
+
+const isListedHost = (
+  hostname: string,
+  allowedHosts: readonly string[],
+): boolean => allowedHosts.some((host) => host.toLowerCase() === hostname);
 
 const parseUrl = (value: string): URL | null => {
   try {
@@ -30,7 +53,7 @@ const isAccessTokenHostAllowed = (
   allowedHosts: readonly string[],
 ): boolean =>
   matchesHostSuffix(hostname, googleApisDomain) ||
-  allowedHosts.some((host) => host.toLowerCase() === hostname);
+  isListedHost(hostname, allowedHosts);
 
 export const checkTargetPolicy = (
   input: TargetPolicyInput,
@@ -70,4 +93,54 @@ export const checkTargetPolicy = (
   }
 
   return { type: "success", url };
+};
+
+export const checkImpersonatorForwarding = (
+  input: ImpersonatorForwardingInput,
+): ImpersonatorForwardingResult => {
+  if (!input.forwardImpersonatorToken) {
+    return { type: "success", enabled: false };
+  }
+
+  if (!input.impersonateServiceAccount) {
+    return {
+      type: "error",
+      error: {
+        kind: "forwarding-requires-impersonation",
+        message:
+          "--forward-impersonator-token requires --impersonate-service-account",
+      },
+    };
+  }
+
+  const { hostname, protocol } = input.url;
+
+  if (protocol !== "https:") {
+    return {
+      type: "error",
+      error: {
+        kind: "insecure-scheme",
+        message: `--forward-impersonator-token requires an HTTPS --url; ${input.url.origin} is not HTTPS.`,
+      },
+    };
+  }
+
+  if (
+    !matchesHostSuffix(hostname, cloudRunDomain) &&
+    !isListedHost(hostname, input.impersonatorTokenAllowedHosts ?? [])
+  ) {
+    return {
+      type: "error",
+      error: {
+        kind: "host-not-allowed",
+        message: `--forward-impersonator-token only sends your ID token to *.${cloudRunDomain} hosts; ${hostname} is not allowed. Pass --impersonator-token-host ${hostname} to allow it.`,
+      },
+    };
+  }
+
+  return {
+    type: "success",
+    enabled: true,
+    warning: `Warning: --forward-impersonator-token sends your Google ID token to ${hostname} in X-Impersonator-Id-Token. That server can replay it for up to an hour to any service that accepts it.\n`,
+  };
 };

@@ -51,7 +51,13 @@ const proxyCommand = define({
     "forward-impersonator-token": {
       type: "boolean",
       description:
-        "When impersonating, forward the original ADC user's ID token in X-Impersonator-Id-Token (default: false)",
+        "When impersonating, forward the original ADC user's ID token in X-Impersonator-Id-Token (default: false). Requires --impersonate-service-account and an HTTPS *.run.app URL unless the host is listed with --impersonator-token-host",
+    },
+    "impersonator-token-host": {
+      type: "string",
+      multiple: true,
+      description:
+        "Also allow --forward-impersonator-token to send the user's ID token to this exact host (repeatable; HTTPS required)",
     },
     "access-token": {
       type: "boolean",
@@ -105,6 +111,9 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
     const accessTokenAllowedHosts = ctx.values["unsafe-access-token-host"] as
       | string[]
       | undefined;
+    const impersonatorTokenAllowedHosts = ctx.values[
+      "impersonator-token-host"
+    ] as string[] | undefined;
     await executeProxyCommand({
       url,
       timeout,
@@ -115,6 +124,9 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
       ...(typeof includeEmail === "boolean" && { includeEmail }),
       ...(typeof forwardImpersonatorToken === "boolean" && {
         forwardImpersonatorToken,
+      }),
+      ...(impersonatorTokenAllowedHosts?.length && {
+        impersonatorTokenAllowedHosts,
       }),
       ...(accessToken === true && { useAccessToken: true }),
       ...(accessTokenAllowedHosts?.length && { accessTokenAllowedHosts }),
@@ -133,6 +145,7 @@ export type CliOptions = {
   accessTokenAllowedHosts?: string[];
   extraHeaders?: Record<string, string>;
   forwardImpersonatorToken?: boolean;
+  impersonatorTokenAllowedHosts?: string[];
 };
 
 export function validateCliOptions(options: CliOptions): void {
@@ -178,6 +191,7 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       useAccessToken: options.useAccessToken,
       accessTokenAllowedHosts: options.accessTokenAllowedHosts,
       forwardImpersonatorToken: options.forwardImpersonatorToken,
+      impersonatorTokenAllowedHosts: options.impersonatorTokenAllowedHosts,
       extraHeaderNames: options.extraHeaders
         ? Object.keys(options.extraHeaders)
         : undefined,
@@ -204,6 +218,9 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
     ...(options.extraHeaders && { extraHeaders: options.extraHeaders }),
     ...(options.forwardImpersonatorToken !== undefined && {
       forwardImpersonatorToken: options.forwardImpersonatorToken,
+    }),
+    ...(options.impersonatorTokenAllowedHosts && {
+      impersonatorTokenAllowedHosts: options.impersonatorTokenAllowedHosts,
     }),
   });
 

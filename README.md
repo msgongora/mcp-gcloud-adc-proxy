@@ -81,6 +81,41 @@ ADC uses user credentials, such as credentials created by
 `gcloud auth application-default login`. If the original user's token cannot be
 obtained, the request continues without the header.
 
+Because the header carries a Google-signed token for your user account, the
+proxy only forwards it under these conditions, and otherwise fails at startup:
+
+- `--impersonate-service-account` is also set.
+- `--url` uses HTTPS (loopback hosts are not exempt).
+- The host is a Cloud Run host (`*.run.app`), or its exact name is passed to
+  `--impersonator-token-host` (repeatable), for example a custom domain:
+
+```bash
+npx mcp-gcloud-adc-proxy \
+  --url https://mcp.example.com/mcp \
+  --impersonate-service-account your-sa@your-project.iam.gserviceaccount.com \
+  --forward-impersonator-token \
+  --impersonator-token-host mcp.example.com
+```
+
+The proxy prints a warning to stderr at startup whenever forwarding is enabled.
+
+#### Server contract for `X-Impersonator-Id-Token`
+
+The token is not bound to your server: its audience is the OAuth client ID
+used by `gcloud auth application-default login`, and it stays valid for up to
+an hour. Anyone who receives it can replay it to any service that accepts that
+audience. A server that reads this header must:
+
+- Authenticate the request with the `Authorization` header first, and accept
+  `X-Impersonator-Id-Token` only alongside a valid ID token for the expected
+  service account. Never treat it as authentication on its own.
+- Verify the token signature against Google's public keys, and check `iss`
+  (`https://accounts.google.com`), `aud` (the expected ADC client ID), `exp`
+  and `email_verified` before trusting the `email` claim.
+- Never log, store or forward the token. Log only the verified email.
+- Reject requests where the header is present but invalid, rather than
+  falling back to the service-account identity silently.
+
 ### Google APIs (access-token mode)
 
 Google-hosted MCP endpoints on `googleapis.com` accept OAuth2 access tokens

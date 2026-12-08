@@ -224,6 +224,25 @@ describe("CLI", () => {
       );
     });
 
+    it("passes impersonatorTokenAllowedHosts to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://mcp.example.com",
+        timeout: 60000,
+        impersonateServiceAccount: "test-sa@project.iam.gserviceaccount.com",
+        forwardImpersonatorToken: true,
+        impersonatorTokenAllowedHosts: ["mcp.example.com"],
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          impersonatorTokenAllowedHosts: ["mcp.example.com"],
+        }),
+      );
+    });
+
     it("passes extraHeaders to startProxy", async () => {
       const options: CliOptions = {
         url: "https://example.com",

@@ -1,5 +1,92 @@
 import { describe, expect, it } from "vitest";
-import { checkTargetPolicy } from "./target-policy.js";
+import {
+  checkImpersonatorForwarding,
+  checkTargetPolicy,
+} from "./target-policy.js";
+
+const serviceAccount = "sa@project.iam.gserviceaccount.com";
+
+describe("checkImpersonatorForwarding", () => {
+  it("is disabled when forwarding is not requested", () => {
+    expect(
+      checkImpersonatorForwarding({
+        url: new URL("https://custom.example.com"),
+      }),
+    ).toEqual({ type: "success", enabled: false });
+  });
+
+  it("rejects forwarding without service-account impersonation", () => {
+    expect(
+      checkImpersonatorForwarding({
+        url: new URL("https://svc-abc.a.run.app"),
+        forwardImpersonatorToken: true,
+      }),
+    ).toEqual({
+      type: "error",
+      error: {
+        kind: "forwarding-requires-impersonation",
+        message:
+          "--forward-impersonator-token requires --impersonate-service-account",
+      },
+    });
+  });
+
+  it("enables forwarding to Cloud Run hosts with a warning", () => {
+    const result = checkImpersonatorForwarding({
+      url: new URL("https://svc-abc.a.run.app/mcp"),
+      forwardImpersonatorToken: true,
+      impersonateServiceAccount: serviceAccount,
+    });
+
+    expect(result).toEqual({
+      type: "success",
+      enabled: true,
+      warning: expect.stringContaining("svc-abc.a.run.app"),
+    });
+  });
+
+  it.each([
+    "https://custom.example.com/mcp",
+    "https://run.app.evil.com/mcp",
+    "https://evilrun.app/mcp",
+  ])("rejects forwarding to non-Cloud Run host %s", (url) => {
+    expect(
+      checkImpersonatorForwarding({
+        url: new URL(url),
+        forwardImpersonatorToken: true,
+        impersonateServiceAccount: serviceAccount,
+      }),
+    ).toEqual({
+      type: "error",
+      error: {
+        kind: "host-not-allowed",
+        message: expect.stringContaining("--impersonator-token-host"),
+      },
+    });
+  });
+
+  it("allows forwarding to an explicitly listed host", () => {
+    const result = checkImpersonatorForwarding({
+      url: new URL("https://mcp.example.com/mcp"),
+      forwardImpersonatorToken: true,
+      impersonateServiceAccount: serviceAccount,
+      impersonatorTokenAllowedHosts: ["MCP.example.com"],
+    });
+
+    expect(result).toMatchObject({ type: "success", enabled: true });
+  });
+
+  it("requires HTTPS even for loopback hosts", () => {
+    expect(
+      checkImpersonatorForwarding({
+        url: new URL("http://localhost:3000"),
+        forwardImpersonatorToken: true,
+        impersonateServiceAccount: serviceAccount,
+        impersonatorTokenAllowedHosts: ["localhost"],
+      }),
+    ).toMatchObject({ type: "error", error: { kind: "insecure-scheme" } });
+  });
+});
 
 describe("checkTargetPolicy", () => {
   it("accepts HTTPS URLs", () => {

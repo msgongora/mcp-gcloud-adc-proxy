@@ -5,7 +5,10 @@ import { logger } from "../libs/logging/logger.js";
 import { setupSimpleMcpServer } from "../presentation/mcp-server-simple.js";
 import { createMcpProxy } from "./mcp-proxy/handler.js";
 import { createSessionManager } from "./mcp-proxy/session-manager.js";
-import { checkTargetPolicy } from "./mcp-proxy/target-policy.js";
+import {
+  checkImpersonatorForwarding,
+  checkTargetPolicy,
+} from "./mcp-proxy/target-policy.js";
 import type { ProxyOptions } from "./mcp-proxy/types.js";
 
 type StartProxyResult =
@@ -50,6 +53,34 @@ export async function startProxy(
     };
   }
 
+  const impersonatorForwarding = checkImpersonatorForwarding({
+    url: targetPolicy.url,
+    ...(options.forwardImpersonatorToken && { forwardImpersonatorToken: true }),
+    ...(options.impersonateServiceAccount && {
+      impersonateServiceAccount: options.impersonateServiceAccount,
+    }),
+    ...(options.impersonatorTokenAllowedHosts && {
+      impersonatorTokenAllowedHosts: options.impersonatorTokenAllowedHosts,
+    }),
+  });
+  if (impersonatorForwarding.type === "error") {
+    logger.warn(
+      { url: options.url, error: impersonatorForwarding.error },
+      "Impersonator token forwarding validation failed",
+    );
+    return {
+      type: "error",
+      error: {
+        kind: "validation-error",
+        message: impersonatorForwarding.error.message,
+      },
+    };
+  }
+
+  if (impersonatorForwarding.enabled) {
+    process.stderr.write(impersonatorForwarding.warning);
+  }
+
   try {
     logger.debug("Initializing auth client");
     const authClient = createAuthClient({
@@ -60,9 +91,7 @@ export async function startProxy(
         includeEmail: options.includeEmail,
       }),
       ...(options.useAccessToken && { useAccessToken: true }),
-      emitImpersonatorToken: Boolean(
-        options.impersonateServiceAccount && options.forwardImpersonatorToken,
-      ),
+      emitImpersonatorToken: impersonatorForwarding.enabled,
     });
 
     // HTTPクライアントの初期化
