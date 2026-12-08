@@ -5,6 +5,7 @@ import { logger } from "../libs/logging/logger.js";
 import { setupSimpleMcpServer } from "../presentation/mcp-server-simple.js";
 import { createMcpProxy } from "./mcp-proxy/handler.js";
 import { createSessionManager } from "./mcp-proxy/session-manager.js";
+import { checkTargetPolicy } from "./mcp-proxy/target-policy.js";
 import type { ProxyOptions } from "./mcp-proxy/types.js";
 
 type StartProxyResult =
@@ -28,17 +29,18 @@ export async function startProxy(
     };
   }
 
-  if (
-    !options.url.startsWith("https://") &&
-    !options.url.startsWith("http://")
-  ) {
+  const targetPolicy = checkTargetPolicy({ url: options.url });
+  if (targetPolicy.type === "error") {
     logger.warn(
-      { url: options.url },
-      "URL validation failed: must be HTTP or HTTPS",
+      { url: options.url, error: targetPolicy.error },
+      "URL validation failed",
     );
     return {
       type: "error",
-      error: { kind: "validation-error", message: "URL must be HTTP or HTTPS" },
+      error: {
+        kind: "validation-error",
+        message: targetPolicy.error.message,
+      },
     };
   }
 

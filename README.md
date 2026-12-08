@@ -39,6 +39,10 @@ npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --imperson
 npx mcp-gcloud-adc-proxy --url https://your-cloud-run-service.run.app --audiences https://example.com
 ```
 
+The `--url` must use HTTPS. Plain HTTP is accepted only for loopback hosts
+(`localhost`, `127.0.0.0/8` and `[::1]`), for example
+`--url http://localhost:3000` during local development.
+
 Redirects are followed only when they stay on the same origin (same scheme,
 host and port), up to five hops. A redirect to another origin, including an
 HTTPS-to-HTTP downgrade, fails the request so that credentials and forwarded

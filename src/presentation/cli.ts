@@ -27,7 +27,8 @@ const proxyCommand = define({
       type: "string",
       short: "u",
       required: true,
-      description: "Cloud Run service URL (HTTP or HTTPS)",
+      description:
+        "MCP server URL (HTTPS; plain HTTP only for localhost, 127.0.0.0/8 or [::1])",
     },
     timeout: {
       type: "number",
