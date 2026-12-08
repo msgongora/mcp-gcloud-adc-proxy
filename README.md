@@ -81,6 +81,32 @@ ADC uses user credentials, such as credentials created by
 `gcloud auth application-default login`. If the original user's token cannot be
 obtained, the request continues without the header.
 
+### Google APIs (access-token mode)
+
+Google-hosted MCP endpoints on `googleapis.com` accept OAuth2 access tokens
+instead of ID tokens. Pass `--access-token` to send the ADC access token
+(`cloud-platform` scope) in the `Authorization` header:
+
+```bash
+npx mcp-gcloud-adc-proxy \
+  --url https://developerknowledge.googleapis.com/mcp \
+  --access-token \
+  --header X-goog-user-project=my-project
+```
+
+That token can act as you on any Google Cloud API, so access-token mode only
+sends it to `googleapis.com` and its subdomains. Any other host fails at
+startup. If you run a server that really needs your access token, allow its
+exact host name with `--unsafe-access-token-host` (repeatable). HTTPS is still
+required unless the host is a loopback address:
+
+```bash
+npx mcp-gcloud-adc-proxy \
+  --url https://mcp.internal.example.com/mcp \
+  --access-token \
+  --unsafe-access-token-host mcp.internal.example.com
+```
+
 ### Custom Audience
 
 By default, the target URL is used as the audience for the ID token. You can override this with the `--audiences` option:

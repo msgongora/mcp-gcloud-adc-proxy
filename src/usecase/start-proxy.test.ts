@@ -16,4 +16,20 @@ describe("startProxy", () => {
       },
     });
   });
+
+  it("rejects access-token mode for non-Google hosts before starting", async () => {
+    const result = await startProxy({
+      url: "https://example.com/mcp",
+      timeout: 1000,
+      useAccessToken: true,
+    });
+
+    expect(result).toEqual({
+      type: "error",
+      error: {
+        kind: "validation-error",
+        message: expect.stringContaining("--unsafe-access-token-host"),
+      },
+    });
+  });
 });

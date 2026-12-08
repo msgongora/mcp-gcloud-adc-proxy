@@ -190,6 +190,24 @@ describe("CLI", () => {
       );
     });
 
+    it("passes accessTokenAllowedHosts to startProxy", async () => {
+      const options: CliOptions = {
+        url: "https://mcp.internal.example",
+        timeout: 60000,
+        useAccessToken: true,
+        accessTokenAllowedHosts: ["mcp.internal.example"],
+      };
+      mockStartProxy.mockResolvedValue({ type: "success" });
+
+      await executeProxyCommand(options);
+
+      expect(mockStartProxy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accessTokenAllowedHosts: ["mcp.internal.example"],
+        }),
+      );
+    });
+
     it("passes forwardImpersonatorToken to startProxy", async () => {
       const options: CliOptions = {
         url: "https://example.com",

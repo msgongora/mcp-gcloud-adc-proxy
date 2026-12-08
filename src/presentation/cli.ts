@@ -56,7 +56,13 @@ const proxyCommand = define({
     "access-token": {
       type: "boolean",
       description:
-        "Use OAuth2 access token instead of ID token (for Google APIs such as Google Knowledge MCP)",
+        "Use OAuth2 access token instead of ID token (for Google APIs such as Google Knowledge MCP). Only sent to googleapis.com and its subdomains unless --unsafe-access-token-host is given",
+    },
+    "unsafe-access-token-host": {
+      type: "string",
+      multiple: true,
+      description:
+        "Also allow access-token mode to send the cloud-platform OAuth token to this exact host (repeatable; HTTPS still required unless loopback). The host receives a token that can act as you on Google Cloud",
     },
     header: {
       type: "string",
@@ -96,6 +102,9 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
       "access-token": accessToken,
     } = ctx.values;
     const rawHeaders = ctx.values.header as string[] | undefined;
+    const accessTokenAllowedHosts = ctx.values["unsafe-access-token-host"] as
+      | string[]
+      | undefined;
     await executeProxyCommand({
       url,
       timeout,
@@ -108,6 +117,7 @@ $ mcp-gcloud-adc-proxy -u https://my-service-abc123-uc.a.run.app --impersonate-s
         forwardImpersonatorToken,
       }),
       ...(accessToken === true && { useAccessToken: true }),
+      ...(accessTokenAllowedHosts?.length && { accessTokenAllowedHosts }),
       ...(rawHeaders?.length && { extraHeaders: parseHeaders(rawHeaders) }),
     });
   },
@@ -120,6 +130,7 @@ export type CliOptions = {
   audiences?: string;
   includeEmail?: boolean;
   useAccessToken?: boolean;
+  accessTokenAllowedHosts?: string[];
   extraHeaders?: Record<string, string>;
   forwardImpersonatorToken?: boolean;
 };
@@ -165,6 +176,7 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       audiences: options.audiences,
       includeEmail: options.includeEmail,
       useAccessToken: options.useAccessToken,
+      accessTokenAllowedHosts: options.accessTokenAllowedHosts,
       forwardImpersonatorToken: options.forwardImpersonatorToken,
       extraHeaderNames: options.extraHeaders
         ? Object.keys(options.extraHeaders)
@@ -186,6 +198,9 @@ export async function executeProxyCommand(options: CliOptions): Promise<void> {
       includeEmail: options.includeEmail,
     }),
     ...(options.useAccessToken && { useAccessToken: true }),
+    ...(options.accessTokenAllowedHosts && {
+      accessTokenAllowedHosts: options.accessTokenAllowedHosts,
+    }),
     ...(options.extraHeaders && { extraHeaders: options.extraHeaders }),
     ...(options.forwardImpersonatorToken !== undefined && {
       forwardImpersonatorToken: options.forwardImpersonatorToken,

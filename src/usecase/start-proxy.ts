@@ -29,7 +29,13 @@ export async function startProxy(
     };
   }
 
-  const targetPolicy = checkTargetPolicy({ url: options.url });
+  const targetPolicy = checkTargetPolicy({
+    url: options.url,
+    ...(options.useAccessToken && { useAccessToken: true }),
+    ...(options.accessTokenAllowedHosts && {
+      accessTokenAllowedHosts: options.accessTokenAllowedHosts,
+    }),
+  });
   if (targetPolicy.type === "error") {
     logger.warn(
       { url: options.url, error: targetPolicy.error },

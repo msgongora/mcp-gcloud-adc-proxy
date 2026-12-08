@@ -35,6 +35,7 @@ export type ProxyOptions = {
   audiences?: string;
   includeEmail?: boolean;
   useAccessToken?: boolean;
+  accessTokenAllowedHosts?: string[];
   extraHeaders?: Record<string, string>;
   forwardImpersonatorToken?: boolean;
 };
